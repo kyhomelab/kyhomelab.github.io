@@ -1,11 +1,11 @@
 ---
 layout: post
-title: "Tuning a UniFi UDR7 for a 3-Floor Townhouse: Channel Planning, Band Steering, and 75% Fewer Drops"
+title: "My Wi-Fi Was Bad. Here's What I Found."
 date: 2026-05-19 09:00:00 -0500
 categories: [homelab, networking]
 tags: [unifi, wifi7, network-optimization, channel-planning, band-steering, mongodb, api, ubiquiti, udr7, wifi]
 author: Kyle Stanley
-description: "How I diagnosed 152 daily WiFi disconnects on a UniFi UDR7 using SSH, MongoDB queries, and the local Network API — and cut that number by 75% through channel pinning, TX power tuning, and removing a rogue second AP."
+description: "I had 152 WiFi disconnects in a single day on a UniFi UDR7. Here's how I diagnosed it using SSH, MongoDB queries, and the local Network API — and cut that number by 75% through channel pinning, TX power tuning, and removing a rogue second AP."
 excerpt: "My 2.5 Gbps connection was delivering 47 Mbps in the basement. 152 client disconnects in a single 24-hour window. One hidden culprit: an old Nighthawk wired in as a 'second AP' broadcasting the same SSID with no roaming coordination whatsoever. This is the full diagnostic and fix."
 post-image: /assets/images/posts/2026-05-19-unifi-udr7-tuning.jpg
 mermaid: true
