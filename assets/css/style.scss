@@ -1291,6 +1291,13 @@ a.navbar-item.is-active {
         * {
             color: rgba(255, 255, 255, 0.9) !important;
         }
+
+        // Let Mermaid SVG manage its own text and fill colors —
+        // the blanket white-text override above breaks node label contrast.
+        pre.mermaid svg,
+        pre.mermaid svg * {
+            color: unset !important;
+        }
     }
 
     #disqus_thread {
