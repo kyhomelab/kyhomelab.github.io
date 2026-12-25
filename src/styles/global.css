@@ -12,6 +12,13 @@
   --cat-identity: #1f4fd8;
   --cat-performance: #0f766e;
 
+  /* Coverage map: one hue, stepped from --surface toward --link. Each step names the text
+     color that stays readable on it. Steps were checked for contrast in both modes. */
+  --heat-1: color-mix(in srgb, var(--link) 45%, var(--surface));
+  --heat-2: color-mix(in srgb, var(--link) 70%, var(--surface));
+  --heat-3: var(--link);
+  --heat-2-ink: var(--ink);
+
   --sans: 'IBM Plex Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
   --serif: 'IBM Plex Serif', Georgia, serif;
   --mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
@@ -41,6 +48,9 @@
     --cat-audit: #e5a84a;
     --cat-identity: #8fb0ff;
     --cat-performance: #4fd1c5;
+    --heat-1: color-mix(in srgb, var(--link) 40%, var(--surface));
+    --heat-2: color-mix(in srgb, var(--link) 75%, var(--surface));
+    --heat-2-ink: var(--surface);
   }
   .astro-code,
   .astro-code span {
@@ -421,6 +431,170 @@ main {
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 0.18em;
+}
+
+/* ATT&CK coverage map: one column per tactic, one cell per technique. */
+.linklike {
+  font: inherit;
+  color: var(--link);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.heat-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1.1rem;
+  margin-top: 1.5rem;
+  font-size: var(--step--1);
+  color: var(--slate);
+}
+.heat-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.heat-swatch {
+  width: 1.5rem;
+  height: 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+}
+.heat-swatch[data-n='1'] {
+  background: var(--heat-1);
+  border-color: var(--heat-1);
+}
+.heat-swatch[data-n='2'] {
+  background: var(--heat-2);
+  border-color: var(--heat-2);
+}
+.heat-swatch[data-n='3'] {
+  background: var(--heat-3);
+  border-color: var(--heat-3);
+}
+.matrix {
+  display: grid;
+  /* min-content keeps a one-word tactic name such as Reconnaissance inside its own column. */
+  grid-template-columns: repeat(15, minmax(min-content, 1fr));
+  gap: 0 2px;
+  margin-top: 1rem;
+}
+.tactic {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 2;
+  min-width: 0;
+}
+.tactic h3 {
+  align-self: end;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.15;
+  padding: 0 0.1rem 0.4rem;
+  border-bottom: 1px solid var(--ink);
+}
+.tactic-count {
+  display: block;
+  margin-top: 0.2rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 400;
+  color: var(--slate);
+}
+.tactic ul {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cell {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.2rem;
+  height: 1.3rem;
+  padding-inline: 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--slate);
+  background: var(--surface);
+  text-decoration: none;
+}
+.cell[data-n='1'] {
+  background: var(--heat-1);
+  color: var(--ink);
+}
+.cell[data-n='2'] {
+  background: var(--heat-2);
+  color: var(--heat-2-ink);
+}
+.cell[data-n='3'] {
+  background: var(--heat-3);
+  color: var(--surface);
+}
+.cell:hover,
+.cell[aria-current='true'] {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.cell:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.cell-n {
+  font-weight: 600;
+}
+.heat-tip {
+  position: fixed;
+  z-index: 10;
+  max-width: 22rem;
+  padding: 0.5rem 0.7rem;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: var(--step--1);
+  line-height: 1.35;
+  pointer-events: none;
+}
+.heat-tip strong,
+.heat-tip span {
+  display: block;
+}
+.heat-tip span:empty {
+  display: none;
+}
+/* Narrow screens: each tactic becomes a row and its cells wrap. */
+@media (max-width: 62rem) {
+  .matrix {
+    grid-template-columns: 1fr;
+    gap: 1.1rem 0;
+  }
+  .tactic {
+    display: block;
+  }
+  .tactic h3 {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    font-size: var(--step--1);
+  }
+  .tactic-count {
+    margin-top: 0;
+  }
+  .tactic ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(4.1rem, 1fr));
+    margin-top: 0.4rem;
+  }
 }
 
 /* Code */

@@ -1,9 +1,9 @@
-// Refreshes src/data/detections.json and src/data/repos.json from GitHub.
+// Refreshes src/data/detections.json, src/data/attack.json and src/data/repos.json from GitHub.
 // Runs before every build. If GitHub is unreachable, the committed snapshot is kept
 // so the build never fails because of the API.
 //
 //   node scripts/sync-github.mjs                 fetch from GitHub
-//   KQL_LOCAL=/path/to/kql-queries node ...      read detections from a local clone
+//   KQL_LOCAL=/path/to/kql-queries node ...      read detections and ATT&CK data from a local clone
 
 import { readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -11,6 +11,9 @@ import { fileURLToPath } from 'node:url';
 
 const OWNER = 'kyhomelab';
 const KQL_REPO = 'kql-queries';
+// ATT&CK tactics and techniques, generated in kql-queries from mitre-attack/attack-stix-data.
+// The site never keeps its own tactic map: the tactic list changes between ATT&CK releases.
+const ATTACK_PATH = 'tools/attack-techniques.json';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = (name) => join(root, 'src', 'data', name);
 
@@ -108,6 +111,57 @@ async function detections() {
     );
 }
 
+// Tactics in matrix order plus every active technique, as { version, tactics, techniques }.
+async function attack() {
+  const local = process.env.KQL_LOCAL;
+  let text;
+  if (local) {
+    text = await readFile(join(local, ATTACK_PATH), 'utf8');
+  } else {
+    const res = await fetch(`https://raw.githubusercontent.com/${OWNER}/${KQL_REPO}/HEAD/${ATTACK_PATH}`, { headers });
+    if (!res.ok) throw new Error(`${res.status} for ${ATTACK_PATH}`);
+    text = await res.text();
+  }
+  const { version, tactics, techniques } = JSON.parse(text);
+  const ids = Object.keys(techniques ?? {});
+  const known = new Set((tactics ?? []).map((t) => t.id));
+  const valid =
+    typeof version === 'string' &&
+    known.size > 0 &&
+    tactics.every((t) => t.id && t.name) &&
+    ids.length > 0 &&
+    ids.every(
+      (id) =>
+        /^T\d{4}(\.\d{3})?$/.test(id) &&
+        techniques[id].name &&
+        techniques[id].tactics?.length > 0 &&
+        techniques[id].tactics.every((t) => known.has(t)),
+    );
+  if (!valid) throw new Error('unexpected shape');
+  return { version, tactics, techniques };
+}
+
+// One tactic and one technique per line, so an ATT&CK update is a readable diff.
+function attackJson({ version, tactics, techniques }) {
+  const rows = (list) => list.map((row) => `    ${row}`).join(',\n');
+  return [
+    '{',
+    `  "version": ${JSON.stringify(version)},`,
+    '  "tactics": [',
+    rows(tactics.map((t) => JSON.stringify({ id: t.id, name: t.name }))),
+    '  ],',
+    '  "techniques": {',
+    rows(
+      Object.keys(techniques)
+        .sort()
+        .map((id) => `${JSON.stringify(id)}: ${JSON.stringify({ name: techniques[id].name, tactics: techniques[id].tactics })}`),
+    ),
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+}
+
 async function repos() {
   const list = await gh(`users/${OWNER}/repos?per_page=100&sort=pushed`);
   return list
@@ -123,16 +177,18 @@ async function repos() {
     }));
 }
 
-async function refresh(name, load) {
+async function refresh(name, load, format = (data) => JSON.stringify(data, null, 2) + '\n') {
   try {
     const data = await load();
-    if (!data.length) throw new Error('empty result');
-    await writeFile(out(name), JSON.stringify(data, null, 2) + '\n');
-    console.log(`[sync] ${name}: ${data.length} entries`);
+    const count = Array.isArray(data) ? data.length : Object.keys(data.techniques).length;
+    if (!count) throw new Error('empty result');
+    await writeFile(out(name), format(data));
+    console.log(`[sync] ${name}: ${count} entries`);
   } catch (err) {
     console.warn(`[sync] ${name}: keeping committed snapshot (${err.message})`);
   }
 }
 
 await refresh('detections.json', detections);
+await refresh('attack.json', attack, attackJson);
 if (!process.env.KQL_LOCAL) await refresh('repos.json', repos);

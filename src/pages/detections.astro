@@ -3,10 +3,17 @@ import { Code } from 'astro:components';
 import Base from '../layouts/Base.astro';
 import { site } from '../lib/site';
 import detections from '../data/detections.json';
+import { attackVersion, coverage, heat, parentsOf, plural, techniqueUrl as attack } from '../lib/attack';
 
 const categories = [...new Set(detections.map((d) => d.category))]; // already in display order
 const techniques = [...new Set(detections.flatMap((d) => d.techniques))].sort();
-const attack = (id: string) => `https://attack.mitre.org/techniques/${id.replace('.', '/')}/`;
+
+// Hover text for a matrix cell: the technique on the first line, what covers it on the second.
+const tip = (cell: (typeof coverage.tactics)[number]['cells'][number]) =>
+  `${cell.id} ${cell.name}\n` +
+  (cell.detections.length
+    ? `${plural(cell.detections.length, 'detection')}: ${cell.detections.map((d) => d.title).join('; ')}`
+    : 'No detection yet');
 ---
 
 <Base
@@ -19,6 +26,7 @@ const attack = (id: string) => `https://attack.mitre.org/techniques/${id.replace
       {detections.length} KQL detections and hunting queries for Microsoft Sentinel and Defender XDR. Open a row to read
       the query. The list is generated from <a href={site.kqlRepo}>kyhomelab/kql-queries</a> on every build, so it always
       matches the repository.
+      {coverage.covered.length > 0 && <a href="#coverage">See the ATT&CK coverage map.</a>}
     </p>
   </div>
 
@@ -39,6 +47,10 @@ const attack = (id: string) => `https://attack.mitre.org/techniques/${id.replace
     </label>
   </div>
   <p class="note" id="det-count" aria-live="polite">Showing all {detections.length}.</p>
+  <p class="note" id="det-tech" hidden>
+    Filtered to <strong id="det-tech-name"></strong>.{' '}
+    <button type="button" class="linklike" id="det-tech-clear">Clear technique filter</button>
+  </p>
 
   <div class="block" style="margin-top:1.5rem" id="det-list">
     {
@@ -47,6 +59,7 @@ const attack = (id: string) => `https://attack.mitre.org/techniques/${id.replace
           class="det"
           id={d.id}
           data-cat={d.category}
+          data-parents={parentsOf(d.techniques).join(' ')}
           data-text={[d.title, d.description, d.category, ...d.tables, ...d.techniques].join(' ').toLowerCase()}
         >
           <summary>
@@ -86,17 +99,93 @@ const attack = (id: string) => `https://attack.mitre.org/techniques/${id.replace
   </div>
 
   {
-    techniques.length > 0 && (
-      <section class="block">
-        <h2>ATT&CK techniques named in these queries</h2>
-        <p class="note" style="margin-top:0">
+    coverage.covered.length > 0 && (
+      <section class="block" id="coverage">
+        <h2>ATT&CK coverage</h2>
+        <p style="max-width:var(--measure)">
+          Each cell is one ATT&CK Enterprise v{attackVersion} technique, grouped by tactic. Shading shows how many of
+          the queries above name that technique or one of its sub-techniques. Select a shaded cell to filter the list
+          to those queries.
+        </p>
+        <p class="note">
+          {coverage.covered.length} of {coverage.total} techniques, in {coverage.coveredTactics} of{' '}
+          {coverage.tactics.length} tactics. A technique is counted when a query's own comments name it. This shows
+          where detections exist, not how well they catch the behavior.
+        </p>
+
+        <div class="heat-legend" aria-label="Legend: detections per technique">
+          <span>Detections per technique</span>
+          {[0, 1, 2, 3].map((n) => (
+            <span class="heat-key">
+              <span class="heat-swatch" data-n={n} />
+              {n === 3 ? '3 or more' : n}
+            </span>
+          ))}
+        </div>
+
+        <div class="matrix" id="matrix">
+          {coverage.tactics.map((t) => (
+            <section class="tactic" aria-labelledby={`tactic-${t.id}`}>
+              <h3 id={`tactic-${t.id}`}>
+                {t.name}
+                <span class="tactic-count">
+                  {t.covered} of {t.cells.length}
+                </span>
+              </h3>
+              <ul>
+                {t.cells.map((cell) => (
+                  <li>
+                    {cell.detections.length > 0 ? (
+                      <a
+                        class="cell"
+                        href={`#technique=${cell.id}`}
+                        data-n={heat(cell.detections.length)}
+                        data-technique={cell.id}
+                        data-name={cell.name}
+                        title={tip(cell)}
+                        aria-label={`${cell.id} ${cell.name}, ${plural(cell.detections.length, 'detection')}`}
+                      >
+                        {cell.id}
+                        <span class="cell-n">{cell.detections.length}</span>
+                      </a>
+                    ) : (
+                      <span class="cell" data-n="0" title={tip(cell)}>
+                        {cell.id}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+        <div class="heat-tip" id="heat-tip" role="tooltip" hidden>
+          <strong />
+          <span />
+        </div>
+
+        <p class="note">
+          Technique IDs named in the queries:{' '}
           {techniques.map((t, i) => (
             <>
               <a href={attack(t)}>{t}</a>
               {i < techniques.length - 1 ? ', ' : ''}
             </>
           ))}
-          . Only techniques written into a query's own comments are listed. A full coverage map comes next.
+          .
+          {coverage.unknown.length > 0 && (
+            <>
+              {' '}
+              Not in ATT&CK v{attackVersion}, so not counted on the map: {coverage.unknown.join(', ')}.
+            </>
+          )}
+        </p>
+        <p class="note">
+          <a href="/detections/attack-layer.json" download="kyhomelab-attack-layer.json">
+            Download this map as an ATT&CK Navigator layer
+          </a>
+          , then load it in the <a href="https://mitre-attack.github.io/attack-navigator/">Navigator</a> with Open
+          Existing Layer.
         </p>
       </section>
     )
@@ -108,16 +197,27 @@ const attack = (id: string) => `https://attack.mitre.org/techniques/${id.replace
   const buttons = [...document.querySelectorAll<HTMLButtonElement>('#det-controls .seg button')];
   const termEl = document.getElementById('det-term') as HTMLInputElement;
   const countEl = document.getElementById('det-count')!;
+  const techEl = document.getElementById('det-tech')!;
+  const techNameEl = document.getElementById('det-tech-name')!;
+  const cells = [...document.querySelectorAll<HTMLAnchorElement>('#matrix a.cell')];
   let cat = 'All';
+  let tech = ''; // parent technique chosen on the coverage map
 
   function apply() {
     const term = termEl.value.trim().toLowerCase();
     let shown = 0;
     for (const el of items) {
-      const ok = (cat === 'All' || el.dataset.cat === cat) && (!term || el.dataset.text!.includes(term));
+      const ok =
+        (cat === 'All' || el.dataset.cat === cat) &&
+        (!term || el.dataset.text!.includes(term)) &&
+        (!tech || el.dataset.parents!.split(' ').includes(tech));
       el.hidden = !ok;
       if (ok) shown++;
     }
+    const chosen = cells.find((c) => c.dataset.technique === tech);
+    techEl.hidden = !chosen;
+    techNameEl.textContent = chosen ? `${tech} ${chosen.dataset.name}` : '';
+    cells.forEach((c) => (c === chosen ? c.setAttribute('aria-current', 'true') : c.removeAttribute('aria-current')));
     countEl.textContent =
       shown === items.length
         ? `Showing all ${shown}.`
@@ -149,5 +249,62 @@ const attack = (id: string) => `https://attack.mitre.org/techniques/${id.replace
   if (target instanceof HTMLDetailsElement) {
     target.open = true;
     target.scrollIntoView();
+  }
+
+  // A shaded cell on the coverage map links to #technique=T1059. That filters the list to the
+  // queries covering the technique, and the link can be shared.
+  function fromHash(scroll: boolean) {
+    const id = location.hash.match(/^#technique=(T\d{4})$/)?.[1] ?? '';
+    const known = cells.some((c) => c.dataset.technique === id);
+    if (!known && !tech) return;
+    tech = known ? id : '';
+    if (tech) {
+      cat = 'All';
+      termEl.value = '';
+    }
+    apply();
+    if (tech && scroll) document.getElementById('det-controls')!.scrollIntoView({ block: 'start' });
+  }
+  window.addEventListener('hashchange', () => fromHash(true));
+  fromHash(true);
+  // Choosing the cell that is already active changes no hash, so handle it here.
+  cells.forEach((c) => c.addEventListener('click', () => c.dataset.technique === tech && fromHash(true)));
+
+  document.getElementById('det-tech-clear')!.addEventListener('click', () => {
+    history.replaceState(null, '', location.pathname + location.search);
+    tech = '';
+    apply();
+  });
+
+  // One shared tooltip for the matrix. The text is set with textContent, never as HTML.
+  const tipEl = document.getElementById('heat-tip');
+  if (tipEl) {
+    const [headEl, bodyEl] = [...tipEl.children] as HTMLElement[];
+    const all = [...document.querySelectorAll<HTMLElement>('#matrix .cell')];
+    for (const c of all) {
+      c.dataset.tip = c.title;
+      c.removeAttribute('title');
+    }
+    const show = (c: HTMLElement) => {
+      const [head, body = ''] = c.dataset.tip!.split('\n');
+      headEl.textContent = head;
+      bodyEl.textContent = body;
+      tipEl.hidden = false;
+      const r = c.getBoundingClientRect();
+      const t = tipEl.getBoundingClientRect();
+      const left = Math.max(8, Math.min(r.left + r.width / 2 - t.width / 2, innerWidth - t.width - 8));
+      const above = r.top - t.height - 8;
+      tipEl.style.left = `${left}px`;
+      tipEl.style.top = `${above >= 8 ? above : r.bottom + 8}px`;
+    };
+    const hide = () => (tipEl.hidden = true);
+    for (const c of all) {
+      c.addEventListener('pointerenter', () => show(c));
+      c.addEventListener('pointerleave', hide);
+      c.addEventListener('focus', () => show(c));
+      c.addEventListener('blur', hide);
+    }
+    addEventListener('scroll', hide, { passive: true });
+    addEventListener('keydown', (e) => e.key === 'Escape' && hide());
   }
 </script>
