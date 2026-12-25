@@ -330,8 +330,8 @@ Four-plus days post-changes, the numbers are stable:
 
 <pre class="mermaid">
 xychart-beta
-    title "Daily WiFi Disconnect Count"
-    x-axis ["Day 1\n(baseline)", "Day 2", "Day 3\n(changes applied)", "Day 4", "Day 5", "Day 6", "Day 7"]
+    title "Daily WiFi Disconnect Count (Day 1 baseline, changes applied Day 3)"
+    x-axis ["Day 1", "Day 2", "Day 3", "Day 4", "Day 5", "Day 6", "Day 7"]
     y-axis "Disconnect Events" 0 --> 250
     bar [150, 80, 215, 34, 46, 30, 44]
 </pre>
