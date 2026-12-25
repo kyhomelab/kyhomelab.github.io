@@ -493,10 +493,15 @@ code {
 .prose pre.mermaid {
   background: var(--surface);
   border: 1px solid var(--rule);
-  padding: 1rem;
+  padding: 1.25rem 1rem;
   overflow-x: auto;
+  text-align: center;
   font-family: var(--mono);
   font-size: 0.8rem;
+}
+.prose pre.mermaid svg {
+  display: inline-block;
+  height: auto;
 }
 .prose table {
   border-collapse: collapse;

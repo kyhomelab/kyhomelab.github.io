@@ -28,18 +28,61 @@ const localImage = post.image?.startsWith('/') ? post.image : undefined;
   </article>
   <p class="note" style="margin-top:3rem"><a href="/blog/">All writing</a></p>
 
-  {
-    post.entry.data.mermaid && (
-      <script type="module" is:inline>
-        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
-        const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-        mermaid.initialize({
-          startOnLoad: true,
-          theme: dark ? 'dark' : 'neutral',
-          flowchart: { useMaxWidth: true, htmlLabels: true },
-          xychart: { useMaxWidth: true },
-        });
-      </script>
-    )
-  }
 </Base>
+
+<script>
+  // Diagrams in posts are written as <pre class="mermaid">. Mermaid loads only on pages that have one,
+  // and takes its colors from the site's own tokens so it follows light and dark mode.
+  async function drawDiagrams() {
+    const blocks = document.querySelectorAll<HTMLElement>('pre.mermaid');
+    if (!blocks.length) return;
+    const css = getComputedStyle(document.documentElement);
+    const v = (name: string) => css.getPropertyValue(name).trim();
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    const { default: mermaid } = await import('mermaid');
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'base',
+      themeVariables: {
+        darkMode: dark,
+        fontFamily: v('--sans'),
+        fontSize: '15px',
+        background: v('--surface'),
+        primaryColor: v('--surface'),
+        primaryTextColor: v('--ink'),
+        primaryBorderColor: v('--ink'),
+        secondaryColor: v('--paper'),
+        secondaryTextColor: v('--ink'),
+        secondaryBorderColor: v('--slate'),
+        tertiaryColor: v('--paper'),
+        tertiaryTextColor: v('--ink'),
+        tertiaryBorderColor: v('--slate'),
+        mainBkg: v('--surface'),
+        nodeBorder: v('--ink'),
+        textColor: v('--ink'),
+        titleColor: v('--ink'),
+        lineColor: v('--slate'),
+        clusterBkg: v('--paper'),
+        clusterBorder: v('--slate'),
+        edgeLabelBackground: v('--surface'),
+        xyChart: {
+          backgroundColor: v('--surface'),
+          titleColor: v('--ink'),
+          xAxisLabelColor: v('--ink'),
+          xAxisTitleColor: v('--slate'),
+          xAxisTickColor: v('--slate'),
+          xAxisLineColor: v('--slate'),
+          yAxisLabelColor: v('--ink'),
+          yAxisTitleColor: v('--slate'),
+          yAxisTickColor: v('--slate'),
+          yAxisLineColor: v('--slate'),
+          plotColorPalette: [v('--link'), v('--cat-performance'), v('--cat-security'), v('--cat-audit')].join(','),
+        },
+      },
+      flowchart: { useMaxWidth: true, htmlLabels: true },
+      xyChart: { useMaxWidth: true },
+    });
+    await mermaid.run({ nodes: blocks });
+  }
+  drawDiagrams();
+</script>
