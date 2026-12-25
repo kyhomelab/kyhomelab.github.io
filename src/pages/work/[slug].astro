@@ -1,0 +1,41 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { getWork } from '../../lib/site';
+
+export async function getStaticPaths() {
+  return (await getWork()).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+---
+
+<Base title={entry.data.title} description={entry.data.summary}>
+  <div class="page-head">
+    <h1>{entry.data.title}</h1>
+    <p class="lede">{entry.data.summary}</p>
+  </div>
+
+  <dl class="facts">
+    <dt>Stack</dt>
+    <dd>{entry.data.stack.join(', ')}</dd>
+    <dt>Evidence</dt>
+    <dd>
+      <ul>
+        {
+          entry.data.evidence.map((e) => (
+            <li>
+              <a href={e.href}>{e.label}</a>
+            </li>
+          ))
+        }
+      </ul>
+    </dd>
+  </dl>
+
+  <article class="prose">
+    <Content />
+  </article>
+  <p class="note" style="margin-top:3rem"><a href="/work/">All work</a></p>
+</Base>

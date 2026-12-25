@@ -1,0 +1,75 @@
+---
+import Base from '../layouts/Base.astro';
+import { site } from '../lib/site';
+import certifications from '../data/certifications.json';
+---
+
+<Base title="About" description={`About ${site.name}: security engineer, certifications, resume and contact.`}>
+  <div class="page-head">
+    <h1>About</h1>
+  </div>
+
+  <article class="prose">
+    <p>
+      I'm Kyle Stanley, a security engineer. My work centers on Microsoft Sentinel and Defender XDR: writing KQL
+      detections, hunting threats, responding to incidents and assessing Azure security posture.
+    </p>
+    <p>
+      Outside of work I run a home lab with more than 15 integrated security tools, including Wazuh SIEM, Suricata IDS
+      and automated SOAR workflows. It also feeds a hybrid Azure honeypot that collects real-world threat intelligence
+      and publishes a community IOC feed.
+    </p>
+    <p>
+      I care about turning security theory into detections that run in production, playbooks that are written down and
+      risk reduction that can be measured.
+    </p>
+  </article>
+
+  <section class="block">
+    <h2>Certifications</h2>
+    <ul class="rows">
+      {
+        certifications.map((c) => (
+          <li class="row">
+            <div class="row-meta">{c.date}</div>
+            <div>
+              <div class="row-title">{c.name}</div>
+              <p class="row-desc">
+                {c.issuer}. {c.description}.
+              </p>
+            </div>
+          </li>
+        ))
+      }
+      <li class="row">
+        <div class="row-meta">In progress</div>
+        <div>
+          <div class="row-title">Microsoft Security Operations Analyst (SC-200)</div>
+          <p class="row-desc">Microsoft.</p>
+        </div>
+      </li>
+    </ul>
+  </section>
+
+  <section class="block">
+    <h2>Contact</h2>
+    <ul class="rows">
+      <li class="row">
+        <div class="row-meta">Email</div>
+        <div class="row-title"><a href={`mailto:${site.email}`}>{site.email}</a></div>
+      </li>
+      <li class="row">
+        <div class="row-meta">LinkedIn</div>
+        <div class="row-title"><a href={site.linkedin}>kyle-stanley-homelab</a></div>
+      </li>
+      <li class="row">
+        <div class="row-meta">GitHub</div>
+        <div class="row-title"><a href={site.github}>kyhomelab</a></div>
+      </li>
+      <li class="row">
+        <div class="row-meta">Resume</div>
+        <div class="row-title"><a href={site.resume}>Download the PDF</a></div>
+      </li>
+    </ul>
+  </section>
+</Base>

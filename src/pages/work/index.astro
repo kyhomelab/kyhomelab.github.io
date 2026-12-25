@@ -1,0 +1,52 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getWork } from '../../lib/site';
+import projects from '../../data/projects.json';
+
+const work = await getWork();
+---
+
+<Base title="Work" description="Case studies: what I built, how it works and what the evidence shows.">
+  <div class="page-head">
+    <h1>Work</h1>
+    <p class="lede">
+      Case studies with the evidence attached: the repository, the write-up and, where there is one, the live result.
+    </p>
+  </div>
+
+  <ul class="rows">
+    {
+      work.map((w) => (
+        <li class="row">
+          <div class="row-meta">Case study</div>
+          <div>
+            <div class="row-title">
+              <a href={`/work/${w.id}/`}>{w.data.title}</a>
+            </div>
+            <p class="row-desc">{w.data.summary}</p>
+            <div class="row-extra">{w.data.stack.join(', ')}</div>
+          </div>
+        </li>
+      ))
+    }
+  </ul>
+
+  <section class="block">
+    <h2>All projects</h2>
+    <ul class="rows">
+      {
+        projects.map((p) => (
+          <li class="row">
+            <div class="row-meta">{p.link.startsWith('http') ? 'GitHub' : 'Write-up'}</div>
+            <div>
+              <div class="row-title">
+                <a href={p.link}>{p.name}</a>
+              </div>
+              <p class="row-desc">{p.description}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+</Base>

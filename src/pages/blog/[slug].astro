@@ -1,0 +1,45 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { getPosts, isoDay, longDate } from '../../lib/site';
+
+export async function getStaticPaths() {
+  return (await getPosts()).map((post) => ({ params: { slug: post.slug }, props: { post } }));
+}
+
+const { post } = Astro.props;
+const { Content } = await render(post.entry);
+const localImage = post.image?.startsWith('/') ? post.image : undefined;
+---
+
+<Base title={post.title} description={post.description} image={localImage}>
+  <div class="page-head">
+    <h1>{post.title}</h1>
+    <div class="post-meta">
+      <time datetime={isoDay(post.date)}>{longDate(post.date)}</time>
+      {post.tags.length > 0 && <span>{post.tags.join(', ')}</span>}
+    </div>
+  </div>
+
+  {post.image && <img class="post-cover" src={post.image} alt="" loading="lazy" />}
+
+  <article class="prose">
+    <Content />
+  </article>
+  <p class="note" style="margin-top:3rem"><a href="/blog/">All writing</a></p>
+
+  {
+    post.entry.data.mermaid && (
+      <script type="module" is:inline>
+        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+        const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+        mermaid.initialize({
+          startOnLoad: true,
+          theme: dark ? 'dark' : 'neutral',
+          flowchart: { useMaxWidth: true, htmlLabels: true },
+          xychart: { useMaxWidth: true },
+        });
+      </script>
+    )
+  }
+</Base>

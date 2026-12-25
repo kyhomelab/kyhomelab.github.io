@@ -1,0 +1,74 @@
+[
+  {
+    "name": "HomeLab",
+    "description": "Virtual Playground - Exploring the Frontiers of Tech in My HomeLab",
+    "url": "https://github.com/kyhomelab/HomeLab",
+    "language": null,
+    "stars": 0,
+    "pushed": null,
+    "topics": []
+  },
+  {
+    "name": "SOC-Lab",
+    "description": "This project offers a step-by-step guide to creating a SOC lab using Proxmox. Learn how to install essential security software like PfSense, Windows Server, and Sysmon. Simulate real-world scenarios with tools like BadBlood for Active Directory testing.",
+    "url": "https://github.com/kyhomelab/SOC-Lab",
+    "language": null,
+    "stars": 0,
+    "pushed": null,
+    "topics": []
+  },
+  {
+    "name": "Failed-RDP-to-IP-Geolocation-Information",
+    "description": "This project is designed to analyze and log failed Remote Desktop Protocol (RDP) connection attempts, providing geolocation information for the associated IP addresses.",
+    "url": "https://github.com/kyhomelab/Failed-RDP-to-IP-Geolocation-Information",
+    "language": null,
+    "stars": 0,
+    "pushed": null,
+    "topics": []
+  },
+  {
+    "name": "SOC-Automation-Project",
+    "description": "Goal is to create a Wazuh Instance with SOAR Integration along with case management using The Hive",
+    "url": "https://github.com/kyhomelab/SOC-Automation-Project",
+    "language": null,
+    "stars": 0,
+    "pushed": null,
+    "topics": []
+  },
+  {
+    "name": "Gemini-CLI-VM",
+    "description": "A secure, remotely accessible, and personalized Gemini CLI environment, hosted in a virtual machine, designed for portfolio building, technical write-ups, and research.",
+    "url": "https://github.com/kyhomelab/Gemini-CLI-VM",
+    "language": null,
+    "stars": 0,
+    "pushed": null,
+    "topics": []
+  },
+  {
+    "name": "azure-sentinel-honeypot",
+    "description": "Hybrid Azure honeypot capturing real-world RDP attacks, enriching them with threat intelligence, and automatically publishing IOCs to a public feed. Features Infrastructure as Code deployment, KQL detection engineering, and n8n automation workflows.",
+    "url": "https://github.com/kyhomelab/azure-sentinel-honeypot",
+    "language": null,
+    "stars": 0,
+    "pushed": null,
+    "topics": []
+  },
+  {
+    "name": "malware-analysis-pipeline",
+    "description": "A dedicated isolated environment for safely analyzing malicious software, understanding attack vectors, and developing detection signatures. Equipped with REMnux, FLARE VM, and industry-standard analysis tools.",
+    "url": "https://github.com/kyhomelab/malware-analysis-pipeline",
+    "language": null,
+    "stars": 0,
+    "pushed": null,
+    "topics": []
+  },
+  {
+    "name": "kql-queries",
+    "description": "Public detection-engineering library of production-ready KQL queries for Microsoft Sentinel, Defender XDR, and Azure Log Analytics. Covers threat hunting, identity anomaly detection (impossible travel, MFA fatigue, BEC), vulnerability prioritization, and compliance auditing across Security, Audit, Identity, and Performance categories.",
+    "url": "https://github.com/kyhomelab/kql-queries",
+    "language": null,
+    "stars": 0,
+    "pushed": null,
+    "topics": []
+  }
+]

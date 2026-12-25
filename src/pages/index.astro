@@ -1,0 +1,180 @@
+---
+import Base from '../layouts/Base.astro';
+import { site, getPosts, getWork, isoDay } from '../lib/site';
+import detections from '../data/detections.json';
+import projects from '../data/projects.json';
+import workingOn from '../data/working-on.json';
+
+const posts = await getPosts();
+const work = await getWork();
+
+const TAKE = 12;
+const rows = [
+  ...detections.map((d) => ({
+    type: 'Detection',
+    title: d.title,
+    href: `/detections/#${d.id}`,
+    detail: [d.category, ...d.tables.slice(0, 1)].join(', '),
+  })),
+  ...work.map((w) => ({
+    type: 'Case study',
+    title: w.data.title,
+    href: `/work/${w.id}/`,
+    detail: w.data.stack.slice(0, 3).join(', '),
+  })),
+  ...posts.map((p) => ({
+    type: 'Writing',
+    title: p.title,
+    href: `/blog/${p.slug}/`,
+    detail: isoDay(p.date),
+  })),
+  ...projects.map((p) => ({
+    type: 'Project',
+    title: p.name,
+    href: p.link,
+    detail: p.link.startsWith('http') ? 'GitHub' : 'Write-up',
+  })),
+];
+const types = ['Detection', 'Case study', 'Writing', 'Project'];
+const initial = rows.filter((r) => r.type === 'Detection');
+const payload = JSON.stringify({ rows, take: TAKE }).replace(/</g, '\\u003c');
+---
+
+<Base>
+  <div class="page-head">
+    <h1>{site.name}</h1>
+    <p class="lede">{site.role}. {site.tagline}</p>
+  </div>
+
+  <section class="console" aria-label="Query everything on this site">
+    <div class="console-bar controls">
+      <div class="seg" role="group" aria-label="Filter by type">
+        <button type="button" data-type="All" aria-pressed="false">Everything</button>
+        {
+          types.map((t) => (
+            <button type="button" data-type={t} aria-pressed={t === 'Detection' ? 'true' : 'false'}>
+              {t === 'Case study' ? 'Case studies' : t === 'Writing' ? t : `${t}s`}
+            </button>
+          ))
+        }
+      </div>
+      <label class="field">
+        Title contains
+        <input type="search" id="console-term" autocomplete="off" spellcheck="false" />
+      </label>
+    </div>
+    <pre class="console-query" id="console-query" aria-live="polite">Portfolio
+| <span class="kw">where</span> Type == <span class="str">"Detection"</span>
+| <span class="kw">project</span> Type, Title, Detail
+| <span class="kw">take</span> {TAKE}</pre>
+    <div class="console-status" id="console-status">
+      {Math.min(TAKE, initial.length)} of {initial.length} rows
+    </div>
+    <table class="results">
+      <thead>
+        <tr><th scope="col">Type</th><th scope="col">Title</th><th scope="col">Detail</th></tr>
+      </thead>
+      <tbody id="console-results">
+        {
+          initial.slice(0, TAKE).map((r) => (
+            <tr>
+              <td>{r.type}</td>
+              <td><a href={r.href}>{r.title}</a></td>
+              <td>{r.detail}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+    <script type="application/json" id="console-data" set:html={payload} />
+  </section>
+  <p class="note">
+    The table above is this site: {detections.length} detections, {work.length} case studies, {posts.length} posts
+    and {projects.length} projects. Detections sync from <a href={site.kqlRepo}>my KQL repository</a> on every build.
+  </p>
+
+  <section class="block">
+    <h2>Building now</h2>
+    <ul class="rows">
+      {
+        workingOn.map((item) => (
+          <li class="row">
+            <div class="row-meta">{item.status}</div>
+            <div>
+              <div class="row-title">{item.name}</div>
+              <p class="row-desc">{item.description}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section class="block">
+    <h2>Latest writing</h2>
+    <ul class="rows">
+      {
+        posts.slice(0, 4).map((p) => (
+          <li class="row">
+            <time class="row-meta" datetime={isoDay(p.date)}>{isoDay(p.date)}</time>
+            <div>
+              <div class="row-title"><a href={`/blog/${p.slug}/`}>{p.title}</a></div>
+              <p class="row-desc">{p.description}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="note"><a href="/blog/">All {posts.length} posts</a></p>
+  </section>
+</Base>
+
+<script>
+  const { rows, take } = JSON.parse(document.getElementById('console-data')!.textContent!);
+  const queryEl = document.getElementById('console-query')!;
+  const statusEl = document.getElementById('console-status')!;
+  const bodyEl = document.getElementById('console-results')!;
+  const termEl = document.getElementById('console-term') as HTMLInputElement;
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>('.console .seg button')];
+  const state = { type: 'Detection', term: '' };
+
+  const esc = (s: string) =>
+    s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const kw = (s: string) => `<span class="kw">${s}</span>`;
+  const str = (s: string) => `<span class="str">"${esc(s)}"</span>`;
+
+  function render() {
+    const term = state.term.trim().toLowerCase();
+    const lines = ['Portfolio'];
+    if (state.type !== 'All') lines.push(`| ${kw('where')} Type == ${str(state.type)}`);
+    if (term) lines.push(`| ${kw('where')} Title ${kw('contains')} ${str(term)}`);
+    lines.push(`| ${kw('project')} Type, Title, Detail`, `| ${kw('take')} ${take}`);
+    queryEl.innerHTML = lines.join('\n');
+
+    const hits = rows.filter(
+      (r: any) => (state.type === 'All' || r.type === state.type) && (!term || r.title.toLowerCase().includes(term)),
+    );
+    statusEl.textContent = `${Math.min(take, hits.length)} of ${hits.length} rows`;
+    bodyEl.innerHTML = hits.length
+      ? hits
+          .slice(0, take)
+          .map(
+            (r: any) =>
+              `<tr><td>${esc(r.type)}</td><td><a href="${esc(r.href)}">${esc(r.title)}</a></td><td>${esc(r.detail)}</td></tr>`,
+          )
+          .join('')
+      : '<tr class="empty"><td colspan="3">No rows match. Clear the title filter or pick another type.</td></tr>';
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.type === state.type)));
+  }
+
+  buttons.forEach((b) =>
+    b.addEventListener('click', () => {
+      state.type = b.dataset.type!;
+      render();
+    }),
+  );
+  termEl.addEventListener('input', () => {
+    state.term = termEl.value;
+    render();
+  });
+</script>

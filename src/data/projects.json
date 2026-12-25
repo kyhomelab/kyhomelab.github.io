@@ -1,0 +1,56 @@
+[
+  {
+    "name": "Creating a Homelab",
+    "image": "/assets/images/project-homelab-astronaut-laptop.jpg",
+    "link": "https://github.com/kyhomelab/HomeLab/tree/main",
+    "description": "Virtual Playground - Exploring the Frontiers of Tech in My HomeLab"
+  },
+  {
+    "name": "Setting up an SOC Lab",
+    "link": "https://github.com/kyhomelab/SOC-Lab/tree/main",
+    "image": "/assets/images/project-soc-astronaut-reading.jpg",
+    "description": "This project offers a step-by-step guide to creating a SOC lab using Proxmox. Learn how to install essential security software like PfSense, Windows Server, and Sysmon. Simulate real-world scenarios with tools like BadBlood for Active Directory testing."
+  },
+  {
+    "name": "Segmenting the Lab with OPNsense",
+    "link": "/blog/segmenting-lab-opnsense",
+    "image": "https://img.freepik.com/free-vector/cute-astronaut-flying-rocket-cartoon-vector-icon-illustration-science-technology-icon-isolated_138676-4767.jpg",
+    "description": "Goal is to establish a secure, isolated SOC Lab environment using OPNsense as the edge gateway. The objective is to ensure the Lab network has internet access but is completely segmented from the existing Home network."
+  },
+  {
+    "name": "Failed RDP to IP Geolocation Information",
+    "link": "https://github.com/kyhomelab/Failed-RDP-to-IP-Geolocation-Information",
+    "image": "/assets/images/project-rdp-astronaut-compass.jpg",
+    "description": "This project is designed to analyze and log failed Remote Desktop Protocol (RDP) connection attempts, providing geolocation information for the associated IP addresses."
+  },
+  {
+    "name": "SOC Automation Project",
+    "link": "https://github.com/kyhomelab/SOC-Automation-Project/tree/main",
+    "image": "/assets/images/project-soc-automation-astronaut-sleeping.jpg",
+    "description": "Goal is to create a Wazuh Instance with SOAR Integration along with case management using The Hive"
+  },
+  {
+    "name": "Remotely Accessible Gemini CLI",
+    "link": "https://github.com/kyhomelab/Gemini-CLI-VM",
+    "image": "/assets/images/project-gemini-robot-laptop.jpg",
+    "description": "A secure, remotely accessible, and personalized Gemini CLI environment, hosted in a virtual machine, designed for portfolio building, technical write-ups, and research."
+  },
+  {
+    "name": "Cloud-to-Ground Honeypot & SOAR",
+    "link": "https://github.com/kyhomelab/azure-sentinel-honeypot",
+    "image": "/assets/images/project-cloud-honeypot-attack-map.png",
+    "description": "Hybrid Azure honeypot capturing real-world RDP attacks, enriching them with threat intelligence, and automatically publishing IOCs to a public feed. Features Infrastructure as Code deployment, KQL detection engineering, and n8n automation workflows."
+  },
+  {
+    "name": "Malware Analysis Lab",
+    "link": "https://github.com/kyhomelab/malware-analysis-pipeline",
+    "image": "/assets/images/project-malware-analysis-astronaut.jpg",
+    "description": "A dedicated isolated environment for safely analyzing malicious software, understanding attack vectors, and developing detection signatures. Equipped with REMnux, FLARE VM, and industry-standard analysis tools."
+  },
+  {
+    "name": "KQL Detection Query Library",
+    "link": "https://github.com/kyhomelab/kql-queries",
+    "image": "/assets/images/project-rdp-astronaut-compass.jpg",
+    "description": "Public detection-engineering library of production-ready KQL queries for Microsoft Sentinel, Defender XDR, and Azure Log Analytics. Covers threat hunting, identity anomaly detection (impossible travel, MFA fatigue, BEC), vulnerability prioritization, and compliance auditing across Security, Audit, Identity, and Performance categories."
+  }
+]
