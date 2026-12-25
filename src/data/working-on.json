@@ -7,7 +7,7 @@
   },
   {
     "name": "Azure Identity Security Lab",
-    "description": "Entra ID identity attack detection lab — building 15+ KQL detection rules in Microsoft Sentinel for password spray, MFA fatigue, and privilege escalation, with automated response via Microsoft Graph API and n8n SOAR workflows",
+    "description": "Entra ID identity attack detection lab: building 15+ KQL detection rules in Microsoft Sentinel for password spray, MFA fatigue, and privilege escalation, with automated response via Microsoft Graph API and n8n SOAR workflows",
     "icon": "fa-id-badge",
     "status": "In Progress"
   },

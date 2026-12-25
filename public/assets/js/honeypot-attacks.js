@@ -15,7 +15,7 @@
     maxZoom: 19
   }).addTo(map);
 
-  /* Target marker — animated pulsing honeypot pin */
+  /* Target marker: animated pulsing honeypot pin */
   const targetIcon = L.divIcon({
     html: '<div class="honeypot-target"></div>',
     className: 'honeypot-target-wrapper',
@@ -94,7 +94,7 @@
     segments = segments || 24;
     const lat0 = from[0], lon0 = from[1];
     const lat1 = to[0], lon1 = to[1];
-    /* Curve upward — control point above midpoint, scaled by distance */
+    /* Curve upward: control point above midpoint, scaled by distance */
     const dist = Math.sqrt((lat1 - lat0) * (lat1 - lat0) + (lon1 - lon0) * (lon1 - lon0));
     const midLat = (lat0 + lat1) / 2 + Math.min(35, dist * 0.4);
     const midLon = (lon0 + lon1) / 2;

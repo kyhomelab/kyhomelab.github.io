@@ -108,7 +108,7 @@ body { background: radial-gradient(ellipse at top, var(--bg-mid) 0%, var(--bg-de
 .btn.secondary:hover { background: rgba(0, 245, 255, 0.1); box-shadow: 0 0 12px rgba(0, 245, 255, 0.3); }
 .btn.secondary.active { background: rgba(255, 0, 170, 0.2); color: var(--neon-magenta); border-color: var(--neon-magenta); box-shadow: 0 0 16px rgba(255, 0, 170, 0.5); }
 
-/* Target marker — pulsing honeypot location */
+/* Target marker: pulsing honeypot location */
 .honeypot-target {
   width: 22px; height: 22px; border-radius: 50%;
   background: radial-gradient(circle, var(--neon-cyan) 30%, transparent 70%);
@@ -233,7 +233,7 @@ body { background: radial-gradient(ellipse at top, var(--bg-mid) 0%, var(--bg-de
   box-shadow: 0 0 10px var(--neon-cyan);
 }
 
-/* === RESPONSIVE — TABLET (≤1024px) === */
+/* === RESPONSIVE: TABLET (≤1024px) === */
 @media (max-width: 1024px) {
   .attack-page { padding: 20px 14px; }
   .attack-page h1 { font-size: 34px; letter-spacing: 2px; }
@@ -241,7 +241,7 @@ body { background: radial-gradient(ellipse at top, var(--bg-mid) 0%, var(--bg-de
   #map { height: 460px; }
 }
 
-/* === RESPONSIVE — MOBILE (≤768px) === */
+/* === RESPONSIVE: MOBILE (≤768px) === */
 @media (max-width: 768px) {
   .attack-page { padding: 14px 10px; }
   .attack-page h1 { font-size: 26px; letter-spacing: 1.5px; line-height: 1.1; }
@@ -254,7 +254,7 @@ body { background: radial-gradient(ellipse at top, var(--bg-mid) 0%, var(--bg-de
 
   #map { height: 380px; }
 
-  /* Controls — buttons in a wrapping row, slider on its own line */
+  /* Controls: buttons in a wrapping row, slider on its own line */
   .controls { padding: 14px 12px; }
   .controls .row { flex-wrap: wrap; gap: 8px; }
   .btn { padding: 8px 10px; font-size: 10px; letter-spacing: 1px; flex: 1 1 auto; min-width: 0; }
@@ -276,7 +276,7 @@ body { background: radial-gradient(ellipse at top, var(--bg-mid) 0%, var(--bg-de
   .leaflet-touch .leaflet-bar a { width: 40px !important; height: 40px !important; line-height: 38px !important; }
 }
 
-/* === RESPONSIVE — SMALL PHONES (≤420px) === */
+/* === RESPONSIVE: SMALL PHONES (≤420px) === */
 @media (max-width: 420px) {
   .attack-page h1 { font-size: 21px; letter-spacing: 1px; }
   .attack-page .subtitle { font-size: 10px; }
@@ -289,7 +289,7 @@ body { background: radial-gradient(ellipse at top, var(--bg-mid) 0%, var(--bg-de
 
 <div class="attack-page">
   <h1>▸ HONEYPOT ATTACK MAP ◂</h1>
-  <p class="subtitle">REAL ATTACKERS CAPTURED BY MY AZURE HONEYPOT — 37-DAY REPLAY</p>
+  <p class="subtitle">REAL ATTACKERS CAPTURED BY MY AZURE HONEYPOT: 37-DAY REPLAY</p>
 
   <div class="stats">
     <div class="stat-card cyan"><div class="stat-value" id="stat-ips">0</div><div class="stat-label">Unique IPs</div></div>
@@ -315,7 +315,7 @@ body { background: radial-gradient(ellipse at top, var(--bg-mid) 0%, var(--bg-de
         <option value="50">LIGHTNING · 2s</option>
       </select>
     </div>
-    <div class="time-display" id="time-display" style="margin-top:14px">—</div>
+    <div class="time-display" id="time-display" style="margin-top:14px">--</div>
   </div>
 
   <div class="charts">
