@@ -1,0 +1,271 @@
+[
+  {
+    "id": "security-dns-tunneling-hunt",
+    "path": "Security/DNS_Tunneling_Hunt.kql",
+    "title": "DNS Tunneling / Long Subdomain Hunt",
+    "description": "Hunts for DNS queries with abnormally long subdomains, high entropy, or excessive query volume to a single parent domain — indicators of DNS tunneling, C2, or exfiltration.",
+    "category": "Security",
+    "tables": [
+      "DeviceNetworkEvents"
+    ],
+    "techniques": [
+      "T1048.003",
+      "T1071.004"
+    ],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/DNS_Tunneling_Hunt.kql",
+    "source": "// Title: DNS Tunneling / Long Subdomain Hunt\n// Description: Hunts for DNS queries with abnormally long subdomains, high entropy, or excessive query volume to a single parent domain — indicators of DNS tunneling, C2, or exfiltration.\n// Category: Security\n// MITRE: T1071.004 (Application Layer Protocol: DNS), T1048.003 (Exfiltration Over Unencrypted Non-C2 Protocol)\n\nDeviceNetworkEvents\n| where TimeGenerated > ago(24h)\n| where ActionType == \"DnsConnectionInspected\" or RemotePort == 53\n| extend QueriedDomain = tostring(parse_json(AdditionalFields).query)\n| where isnotempty(QueriedDomain)\n// Extract the parent domain (last two labels — naive but works for most cases)\n| extend Labels = split(QueriedDomain, \".\")\n| extend ParentDomain = strcat(tostring(Labels[array_length(Labels)-2]), \".\", tostring(Labels[array_length(Labels)-1]))\n| extend Subdomain = substring(QueriedDomain, 0, strlen(QueriedDomain) - strlen(ParentDomain) - 1)\n| extend SubdomainLength = strlen(Subdomain)\n// Flag long subdomains (typical tunneling chunks 30+ chars) and high label count\n| where SubdomainLength >= 30 or array_length(Labels) >= 6\n// Exclude well-known high-entropy services (CDN, telemetry) — tune for your environment\n| where ParentDomain !endswith \"akamai.net\"\n    and ParentDomain !endswith \"cloudfront.net\"\n    and ParentDomain !endswith \"azureedge.net\"\n    and ParentDomain !endswith \"trafficmanager.net\"\n    and ParentDomain !endswith \"windows.com\"\n    and ParentDomain !endswith \"office.com\"\n| summarize\n    QueryCount = count(),\n    UniqueSubdomains = dcount(Subdomain),\n    MaxSubdomainLength = max(SubdomainLength),\n    AvgSubdomainLength = avg(SubdomainLength),\n    SampleQueries = make_set(QueriedDomain, 5),\n    FirstSeen = min(TimeGenerated),\n    LastSeen = max(TimeGenerated)\n    by DeviceName, ParentDomain\n| where UniqueSubdomains >= 20 or MaxSubdomainLength >= 50\n| extend Suspicion = case(\n    UniqueSubdomains >= 100 and MaxSubdomainLength >= 50, \"High\",\n    UniqueSubdomains >= 50 or MaxSubdomainLength >= 60, \"Medium\",\n    \"Low\"\n)\n| order by UniqueSubdomains desc"
+  },
+  {
+    "id": "security-rare-parent-child-process",
+    "path": "Security/Rare_Parent_Child_Process.kql",
+    "title": "Rare Parent-Child Process Relationships",
+    "description": "Builds a 14-day baseline of parent-child process pairs, then surfaces pairs seen in the last 24h that are rare org-wide. Useful for catching novel execution chains (e.g., winword.exe -> powershell.exe).",
+    "category": "Security",
+    "tables": [
+      "DeviceProcessEvents"
+    ],
+    "techniques": [
+      "T1059",
+      "T1204"
+    ],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/Rare_Parent_Child_Process.kql",
+    "source": "// Title: Rare Parent-Child Process Relationships\n// Description: Builds a 14-day baseline of parent-child process pairs, then surfaces pairs seen in the last 24h that are rare org-wide. Useful for catching novel execution chains (e.g., winword.exe -> powershell.exe).\n// Category: Security\n// MITRE: T1059 (Command and Scripting Interpreter), T1204 (User Execution)\n\nlet LookbackBaseline = 14d;\nlet RecentWindow = 24h;\nlet RarityThreshold = 5;   // pair occurred fewer than N times in the baseline period\n// Build baseline of parent-child pairs (excluding the recent window itself)\nlet Baseline =\n    DeviceProcessEvents\n    | where TimeGenerated between (ago(LookbackBaseline) .. ago(RecentWindow))\n    | where isnotempty(InitiatingProcessFileName) and isnotempty(FileName)\n    | summarize BaselineCount = count(), BaselineDevices = dcount(DeviceName)\n        by ParentProcess = tolower(InitiatingProcessFileName), ChildProcess = tolower(FileName);\n// Recent activity, joined against baseline\nDeviceProcessEvents\n| where TimeGenerated > ago(RecentWindow)\n| where isnotempty(InitiatingProcessFileName) and isnotempty(FileName)\n| extend ParentProcess = tolower(InitiatingProcessFileName), ChildProcess = tolower(FileName)\n| join kind=leftouter Baseline on ParentProcess, ChildProcess\n| extend BaselineCount = coalesce(BaselineCount, 0), BaselineDevices = coalesce(BaselineDevices, 0)\n| where BaselineCount < RarityThreshold\n// Focus on interpreters and tools commonly abused — adjust to taste\n| where ChildProcess in~ (\n    \"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"wscript.exe\", \"cscript.exe\",\n    \"mshta.exe\", \"rundll32.exe\", \"regsvr32.exe\", \"bitsadmin.exe\", \"certutil.exe\",\n    \"wmic.exe\", \"msiexec.exe\", \"installutil.exe\"\n)\n| summarize\n    Occurrences = count(),\n    DevicesAffected = dcount(DeviceName),\n    Users = make_set(AccountName, 10),\n    SampleCommands = make_set(ProcessCommandLine, 5),\n    FirstSeen = min(TimeGenerated),\n    LastSeen = max(TimeGenerated)\n    by ParentProcess, ChildProcess, BaselineCount\n| extend Rarity = case(\n    BaselineCount == 0, \"Never seen before\",\n    BaselineCount < 2, \"Extremely rare\",\n    \"Rare\"\n)\n| order by BaselineCount asc, Occurrences desc"
+  },
+  {
+    "id": "security-lolbin-remote-payload-execution",
+    "path": "Security/LOLBin_Remote_Payload_Execution.kql",
+    "title": "LOLBin Remote Payload Execution",
+    "description": "Hunts for living-off-the-land binaries (rundll32, regsvr32, mshta, msiexec) executing remote or URL-based payloads — a common technique for proxy execution and AV bypass.",
+    "category": "Security",
+    "tables": [
+      "DeviceProcessEvents"
+    ],
+    "techniques": [
+      "T1218"
+    ],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/LOLBin_Remote_Payload_Execution.kql",
+    "source": "// Title: LOLBin Remote Payload Execution\n// Description: Hunts for living-off-the-land binaries (rundll32, regsvr32, mshta, msiexec) executing remote or URL-based payloads — a common technique for proxy execution and AV bypass.\n// Category: Security\n// MITRE: T1218 (Signed Binary Proxy Execution)\n\nDeviceProcessEvents\n| where TimeGenerated > ago(7d)\n| where FileName in~ (\"rundll32.exe\", \"regsvr32.exe\", \"mshta.exe\", \"msiexec.exe\")\n// Look for remote indicators in command line\n| where ProcessCommandLine has_any (\"http://\", \"https://\", \"\\\\\\\\\", \"ftp://\")\n    or ProcessCommandLine matches regex @\"(?i)scrobj\\.dll\"     // regsvr32 scriptlet abuse (Squiblydoo)\n    or ProcessCommandLine has \"javascript:\"\n    or ProcessCommandLine has \"vbscript:\"\n// Exclude common false positives — tune for your environment\n| where InitiatingProcessFileName !in~ (\"msiexec.exe\", \"trustedinstaller.exe\", \"ccmexec.exe\")\n| extend Technique = case(\n    FileName =~ \"regsvr32.exe\" and ProcessCommandLine has \"scrobj.dll\", \"Squiblydoo (regsvr32 scriptlet)\",\n    FileName =~ \"mshta.exe\" and ProcessCommandLine has_any (\"http\", \"javascript:\", \"vbscript:\"), \"MSHTA remote script\",\n    FileName =~ \"rundll32.exe\" and ProcessCommandLine has \"javascript:\", \"Rundll32 JavaScript\",\n    FileName =~ \"msiexec.exe\" and ProcessCommandLine has_any (\"http://\", \"https://\"), \"MSI remote install\",\n    \"LOLBin remote payload\"\n)\n| project\n    TimeGenerated,\n    DeviceName,\n    AccountName,\n    Technique,\n    LOLBin = FileName,\n    ParentProcess = InitiatingProcessFileName,\n    ParentCommandLine = InitiatingProcessCommandLine,\n    CommandLine = ProcessCommandLine,\n    SHA256\n| order by TimeGenerated desc"
+  },
+  {
+    "id": "security-defender-tampering",
+    "path": "Security/Defender_Tampering.kql",
+    "title": "Microsoft Defender Tampering",
+    "description": "Detects attempts to disable Defender real-time protection or add suspicious exclusions (path/process/extension) — a common pre-ransomware and post-exploitation step.",
+    "category": "Security",
+    "tables": [
+      "DeviceProcessEvents"
+    ],
+    "techniques": [
+      "T1562.001"
+    ],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/Defender_Tampering.kql",
+    "source": "// Title: Microsoft Defender Tampering\n// Description: Detects attempts to disable Defender real-time protection or add suspicious exclusions (path/process/extension) — a common pre-ransomware and post-exploitation step.\n// Category: Security\n// MITRE: T1562.001 (Impair Defenses: Disable or Modify Tools)\n\nlet TamperingPatterns = dynamic([\n    \"Set-MpPreference -DisableRealtimeMonitoring\",\n    \"Set-MpPreference -DisableBehaviorMonitoring\",\n    \"Set-MpPreference -DisableIOAVProtection\",\n    \"Set-MpPreference -DisableScriptScanning\",\n    \"Add-MpPreference -ExclusionPath\",\n    \"Add-MpPreference -ExclusionProcess\",\n    \"Add-MpPreference -ExclusionExtension\",\n    \"MpCmdRun.exe -RemoveDefinitions\",\n    \"sc stop WinDefend\",\n    \"sc config WinDefend start= disabled\",\n    \"DisableAntiSpyware\"\n]);\nDeviceProcessEvents\n| where TimeGenerated > ago(7d)\n| where ProcessCommandLine has_any (TamperingPatterns)\n    or (FileName =~ \"reg.exe\" and ProcessCommandLine has \"Windows Defender\" and ProcessCommandLine has_any (\"DisableAntiSpyware\", \"DisableRealtimeMonitoring\"))\n| extend Action = case(\n    ProcessCommandLine has \"DisableRealtimeMonitoring\", \"Real-time protection disabled\",\n    ProcessCommandLine has \"ExclusionPath\", \"Path exclusion added\",\n    ProcessCommandLine has \"ExclusionProcess\", \"Process exclusion added\",\n    ProcessCommandLine has \"ExclusionExtension\", \"Extension exclusion added\",\n    ProcessCommandLine has \"RemoveDefinitions\", \"Signature definitions removed\",\n    ProcessCommandLine has \"WinDefend\", \"Defender service tampered\",\n    \"Other Defender tampering\"\n)\n| project\n    TimeGenerated,\n    DeviceName,\n    AccountName,\n    Action,\n    Process = FileName,\n    ParentProcess = InitiatingProcessFileName,\n    CommandLine = ProcessCommandLine,\n    SHA256\n| order by TimeGenerated desc"
+  },
+  {
+    "id": "security-critical-software-vulnerabilities-v1",
+    "path": "Security/Critical_Software_Vulnerabilities_V1.kql",
+    "title": "Critical Software Vulnerabilities by Device",
+    "description": "Identifies devices with critical software vulnerabilities and counts the number of CVEs per device, excluding specific device name prefixes.",
+    "category": "Security",
+    "tables": [
+      "DeviceTvmSoftwareVulnerabilities"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/Critical_Software_Vulnerabilities_V1.kql",
+    "source": "// Title: Critical Software Vulnerabilities by Device\n// Description: Identifies devices with critical software vulnerabilities and counts the number of CVEs per device, excluding specific device name prefixes.\n// Category: Security / Vulnerability Management\n\nDeviceTvmSoftwareVulnerabilities \n| where VulnerabilitySeverityLevel contains \"Critical\"\n| where DeviceName !startswith \"<Excluded-Device-Prefix-1>\"\n| where DeviceName !startswith \"<Excluded-Device-Prefix-2>\"\n| where DeviceName !startswith \"<Excluded-Device-Prefix-3>\"\n| where isnotempty(RecommendedSecurityUpdate)\n| where OSPlatform in(\"Windows11\",\"Windows10\",\"Windows\",\"Linux\",\"macOS\")\n| summarize count(CveId) by DeviceId"
+  },
+  {
+    "id": "security-critical-software-vulnerabilities-v2",
+    "path": "Security/Critical_Software_Vulnerabilities_V2.kql",
+    "title": "Critical Software Vulnerabilities by Device (Version 2)",
+    "description": "Identifies devices with more than 3 critical software vulnerabilities, providing a count and list of CVEs per device, excluding specific device name prefixes and patterns.",
+    "category": "Security",
+    "tables": [
+      "DeviceTvmSoftwareVulnerabilities"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/Critical_Software_Vulnerabilities_V2.kql",
+    "source": "// Title: Critical Software Vulnerabilities by Device (Version 2)\n// Description: Identifies devices with more than 3 critical software vulnerabilities, providing a count and list of CVEs per device, excluding specific device name prefixes and patterns.\n// Category: Security / Vulnerability Management\n\nDeviceTvmSoftwareVulnerabilities \n| where VulnerabilitySeverityLevel == \"Critical\"\n| where DeviceName !startswith \"<Excluded-Device-Prefix-1>\"\n| where DeviceName !startswith \"<Excluded-Device-Prefix-2>\"\n| where DeviceName !startswith \"<Excluded-Device-Prefix-3>\"\n| where DeviceName !contains \"<Excluded-Device-Contains-Pattern>\"\n| where OSPlatform in (\"Windows11\",\"Windows10\",\"Windows\",\"Linux\",\"macOS\")\n| summarize VulnerabilityCount = count(), CveList = make_set(CveId) by DeviceId, DeviceName, OSPlatform, OSVersion\n| where VulnerabilityCount > 3"
+  },
+  {
+    "id": "security-impossible-travel-detection",
+    "path": "Security/Impossible_Travel_Detection.kql",
+    "title": "Impossible Travel Detection",
+    "description": "Detects sign-ins from geographically distant locations within a short time window, indicating potential credential theft or account compromise. Flags users logging in from locations that would be impossible to travel between.",
+    "category": "Security",
+    "tables": [
+      "SigninLogs"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/Impossible_Travel_Detection.kql",
+    "source": "// Title: Impossible Travel Detection\n// Description: Detects sign-ins from geographically distant locations within a short time window, indicating potential credential theft or account compromise. Flags users logging in from locations that would be impossible to travel between.\n// Category: Security\n\nlet TimeWindow = 24h;\nlet MinTimeBetweenLogons = 30m;  // Minimum time for suspicious activity\nlet MaxTimeBetweenLogons = 6h;   // Maximum window to check for impossible travel\nSigninLogs\n| where TimeGenerated > ago(TimeWindow)\n| where ResultType == 0  // Successful sign-ins only\n| where isnotempty(Location)\n// Extract location details\n| extend City = tostring(LocationDetails.city)\n| extend State = tostring(LocationDetails.state)\n| extend Country = tostring(LocationDetails.countryOrRegion)\n| extend Latitude = toreal(LocationDetails.geoCoordinates.latitude)\n| extend Longitude = toreal(LocationDetails.geoCoordinates.longitude)\n| where isnotempty(Latitude) and isnotempty(Longitude)\n// Get previous sign-in for each user\n| sort by UserPrincipalName, TimeGenerated asc\n| extend PrevTime = prev(TimeGenerated, 1)\n| extend PrevLatitude = prev(Latitude, 1)\n| extend PrevLongitude = prev(Longitude, 1)\n| extend PrevCity = prev(City, 1)\n| extend PrevCountry = prev(Country, 1)\n| extend PrevUser = prev(UserPrincipalName, 1)\n// Only compare consecutive logins for the same user\n| where UserPrincipalName == PrevUser\n| where isnotempty(PrevLatitude) and isnotempty(PrevLongitude)\n// Calculate time difference between logins\n| extend TimeDiffMinutes = datetime_diff('minute', TimeGenerated, PrevTime)\n| where TimeDiffMinutes >= toint(MinTimeBetweenLogons / 1m)\n| where TimeDiffMinutes <= toint(MaxTimeBetweenLogons / 1m)\n// Calculate distance using Haversine formula (in miles: Earth radius = 3959 miles)\n| extend DistanceMiles = 2 * 3959 * asin(sqrt(\n    pow(sin(radians(Latitude - PrevLatitude) / 2), 2) +\n    cos(radians(PrevLatitude)) * cos(radians(Latitude)) *\n    pow(sin(radians(Longitude - PrevLongitude) / 2), 2)\n))\n// Calculate required speed (mph)\n| extend RequiredSpeedMph = (DistanceMiles / TimeDiffMinutes) * 60\n// Flag impossible travel (faster than 500 mph - commercial jet speed)\n| where RequiredSpeedMph > 500\n| project\n    TimeGenerated,\n    UserPrincipalName,\n    CurrentLocation = strcat(City, \", \", Country),\n    PreviousLocation = strcat(PrevCity, \", \", PrevCountry),\n    TimeBetweenLoginsMinutes = TimeDiffMinutes,\n    DistanceMiles = round(DistanceMiles, 0),\n    RequiredSpeedMph = round(RequiredSpeedMph, 0),\n    IPAddress,\n    AppDisplayName,\n    DeviceDetail,\n    UserAgent\n| extend RiskLevel = case(\n    RequiredSpeedMph > 3000, \"Critical\",  // Teleportation-level impossible\n    RequiredSpeedMph > 1200, \"High\",\n    \"Medium\"\n)\n| order by RequiredSpeedMph desc"
+  },
+  {
+    "id": "security-mfa-fatigue-detection",
+    "path": "Security/MFA_Fatigue_Detection.kql",
+    "title": "MFA Fatigue Detection (Push Bombing)",
+    "description": "Detects repeated MFA push notifications to a single user within a short time window, which may indicate an MFA fatigue (push bombing) attack where an attacker repeatedly triggers MFA prompts hoping the user will approve one out of frustration.",
+    "category": "Security",
+    "tables": [
+      "SigninLogs"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/MFA_Fatigue_Detection.kql",
+    "source": "// Title: MFA Fatigue Detection (Push Bombing)\n// Description: Detects repeated MFA push notifications to a single user within a short time window,\n//   which may indicate an MFA fatigue (push bombing) attack where an attacker repeatedly triggers\n//   MFA prompts hoping the user will approve one out of frustration.\n// Category: Security\n\nlet TimeWindow = 24h;\nlet MfaPromptThreshold = 5;\nlet ShortBurstWindow = 10m;\nlet ShortBurstThreshold = 3;\n// MFA-related result types and authentication details\nlet MfaResultTypes = dynamic([\"50074\", \"50076\", \"500121\"]);\n// 50074 = Strong authentication required\n// 50076 = MFA required, user did not pass\n// 500121 = Authentication failed during MFA challenge\nSigninLogs\n| where TimeGenerated > ago(TimeWindow)\n| where ResultType in (MfaResultTypes) or\n    (AuthenticationRequirement == \"multiFactorAuthentication\" and ResultType != 0)\n| extend\n    City = tostring(LocationDetails.city),\n    State = tostring(LocationDetails.state),\n    Country = tostring(LocationDetails.countryOrRegion),\n    SourceIP = IPAddress\n| summarize\n    MfaPromptCount = count(),\n    DistinctIPs = dcount(SourceIP),\n    SourceIPs = make_set(SourceIP, 10),\n    Applications = make_set(AppDisplayName, 5),\n    Locations = make_set(strcat(City, \", \", Country), 5),\n    FailureCodes = make_set(ResultType),\n    FirstPrompt = min(TimeGenerated),\n    LastPrompt = max(TimeGenerated)\n    by UserPrincipalName\n| where MfaPromptCount >= MfaPromptThreshold\n| extend\n    TimeSpan = LastPrompt - FirstPrompt,\n    PromptsPerHour = round(MfaPromptCount / max_of(datetime_diff('hour', LastPrompt, FirstPrompt), 1) * 1.0, 1)\n| extend RiskLevel = case(\n    MfaPromptCount >= 20 or PromptsPerHour >= 10, \"Critical\",\n    MfaPromptCount >= 10 or DistinctIPs > 3, \"High\",\n    MfaPromptCount >= 5, \"Medium\",\n    \"Low\"\n    )\n| project\n    UserPrincipalName,\n    MfaPromptCount,\n    PromptsPerHour,\n    DistinctIPs,\n    SourceIPs,\n    Applications,\n    Locations,\n    FailureCodes,\n    FirstPrompt,\n    LastPrompt,\n    TimeSpan,\n    RiskLevel\n| order by MfaPromptCount desc"
+  },
+  {
+    "id": "security-shared-device-identification-v2",
+    "path": "Security/Shared_Device_Identification_V2.kql",
+    "title": "Shared Device Identification",
+    "description": "Identifies devices where multiple unique users (excluding a whitelist) have logged on. Useful for finding unauthorized shared workstations or kiosks.",
+    "category": "Security",
+    "tables": [
+      "DeviceLogonEvents",
+      "DeviceInfo"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/Shared_Device_Identification_V2.kql",
+    "source": "// Title: Shared Device Identification\n// Description: Identifies devices where multiple unique users (excluding a whitelist) have logged on. Useful for finding unauthorized shared workstations or kiosks.\n// Category: Security / Audit\n\nlet WhitelistedAccounts = dynamic([\n    \"user1@example.com\",\n    \"user2@example.com\",\n    \"admin@example.com\"\n    // ... add authorized shared users here\n]);\nlet SharedDevice =\nDeviceLogonEvents\n| where AccountName contains \"@\" and AccountName !in (WhitelistedAccounts)\n// Filter out specific device naming conventions (e.g., AVDs, Servers)\n| where DeviceName !contains \"<Excluded-Prefix-1>\"\nand DeviceName !contains \"<Excluded-Prefix-2>\"\nand DeviceName !contains \"<Excluded-Prefix-3>\"\n| summarize Users = make_set(AccountName), UserCount = dcount(AccountName) by DeviceId\n| where UserCount > 1;\nDeviceInfo\n| where isnotempty(DeviceName)\n| where isempty(IsTransient)\n| distinct DeviceId, DeviceName\n| join kind= inner (SharedDevice) on $left.DeviceId == $right.DeviceId\n| project DeviceName, DeviceId, Users, UserCount"
+  },
+  {
+    "id": "security-shared-device-identification-v1",
+    "path": "Security/Shared_Device_Identification_V1.kql",
+    "title": "Shared Device Identification (Version 2)",
+    "description": "Identifies devices with multiple unique users (excluding a whitelist and specific device types). This version directly summarizes from DeviceLogonEvents for DeviceName.",
+    "category": "Security",
+    "tables": [
+      "DeviceLogonEvents"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/Shared_Device_Identification_V1.kql",
+    "source": "// Title: Shared Device Identification (Version 2)\n// Description: Identifies devices with multiple unique users (excluding a whitelist and specific device types). This version directly summarizes from DeviceLogonEvents for DeviceName.\n// Category: Security / Audit\n\nlet WhitelistedAccounts = dynamic([\n    \"user1@example.com\",\n    \"user2@example.com\",\n    \"admin@example.com\"\n    // ... add authorized shared users here\n]);\nlet Filtered =\nDeviceLogonEvents\n| where AccountName contains \"@\"\n| where AccountName !in (WhitelistedAccounts)\n// Filter out specific device naming conventions (e.g., AVDs, Servers)\n| where DeviceName !contains \"<Excluded-Prefix-1>\"\n    and DeviceName !contains \"<Excluded-Prefix-2>\"\n    and DeviceName !contains \"<Excluded-Prefix-3>\"\n    and DeviceName !contains \"<Excluded-Prefix-4>\";\nFiltered\n| summarize Users = make_set(AccountName), UserCount = dcount(AccountName) by DeviceId, DeviceName\n| where UserCount > 1"
+  },
+  {
+    "id": "security-suspicious-mailbox-rule-creation",
+    "path": "Security/Suspicious_Mailbox_Rule_Creation.kql",
+    "title": "Suspicious Mailbox Rule Creation",
+    "description": "Detects the creation or modification of Outlook/Exchange mailbox rules that match patterns commonly used by attackers after account compromise. Attackers often create inbox rules to forward emails externally, delete security notifications, or hide their activity from the legitimate user.",
+    "category": "Security",
+    "tables": [
+      "OfficeActivity"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/Suspicious_Mailbox_Rule_Creation.kql",
+    "source": "// Title: Suspicious Mailbox Rule Creation\n// Description: Detects the creation or modification of Outlook/Exchange mailbox rules that\n//   match patterns commonly used by attackers after account compromise. Attackers often create\n//   inbox rules to forward emails externally, delete security notifications, or hide their\n//   activity from the legitimate user.\n// Category: Security\n\nlet TimeWindow = 7d;\n// Suspicious rule actions and keywords\nlet SuspiciousKeywords = dynamic([\n    \"forward\", \"redirect\", \"delete\", \"move to deleted\",\n    \"junk\", \"RSS Feeds\", \"RSS Subscriptions\"\n]);\nlet SuspiciousSubjectKeywords = dynamic([\n    \"password\", \"security\", \"MFA\", \"verification\", \"invoice\",\n    \"payment\", \"hack\", \"phish\", \"alert\", \"suspicious\"\n]);\nOfficeActivity\n| where TimeGenerated > ago(TimeWindow)\n| where Operation in (\"New-InboxRule\", \"Set-InboxRule\", \"Enable-InboxRule\", \"UpdateInboxRules\")\n| extend\n    RuleParameters = tostring(Parameters),\n    ClientIP = ClientIP,\n    RuleName = case(\n        isnotempty(tostring(parse_json(Parameters)[?Name == \"Name\"].Value)),\n        tostring(parse_json(Parameters)[?Name == \"Name\"].Value),\n        \"Unknown\"\n    )\n| extend\n    ForwardsToExternal = RuleParameters has_any (\"ForwardTo\", \"ForwardAsAttachmentTo\", \"RedirectTo\"),\n    DeletesMessages = RuleParameters has_any (\"DeleteMessage\", \"MoveToFolder\", \"Deleted Items\"),\n    TargetsSecurityEmails = RuleParameters has_any (SuspiciousSubjectKeywords),\n    MovesToHiddenFolder = RuleParameters has_any (\"RSS Feeds\", \"RSS Subscriptions\", \"Junk\")\n| extend SuspiciousIndicators = toint(ForwardsToExternal) +\n    toint(DeletesMessages) +\n    toint(TargetsSecurityEmails) +\n    toint(MovesToHiddenFolder)\n| where SuspiciousIndicators > 0\n| extend RiskLevel = case(\n    ForwardsToExternal and TargetsSecurityEmails, \"Critical\",\n    ForwardsToExternal, \"High\",\n    DeletesMessages and TargetsSecurityEmails, \"High\",\n    MovesToHiddenFolder, \"Medium\",\n    DeletesMessages, \"Medium\",\n    \"Low\"\n    )\n| project\n    TimeGenerated,\n    UserId,\n    Operation,\n    RuleName,\n    ForwardsToExternal,\n    DeletesMessages,\n    TargetsSecurityEmails,\n    MovesToHiddenFolder,\n    SuspiciousIndicators,\n    RiskLevel,\n    ClientIP,\n    RuleParameters\n| order by RiskLevel asc, TimeGenerated desc"
+  },
+  {
+    "id": "security-suspicious-powershell-execution",
+    "path": "Security/Suspicious_PowerShell_Execution.kql",
+    "title": "Suspicious PowerShell Execution",
+    "description": "Detects potentially malicious PowerShell commands using encoded commands, web downloads, or obfuscation techniques. Useful for identifying fileless malware and script-based attacks.",
+    "category": "Security",
+    "tables": [
+      "DeviceProcessEvents"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/Suspicious_PowerShell_Execution.kql",
+    "source": "// Title: Suspicious PowerShell Execution\n// Description: Detects potentially malicious PowerShell commands using encoded commands, web downloads, or obfuscation techniques. Useful for identifying fileless malware and script-based attacks.\n// Category: Security\n\nDeviceProcessEvents\n| where TimeGenerated > ago(24h)\n| where FileName =~ \"powershell.exe\" or FileName =~ \"pwsh.exe\"\n// Filter for suspicious command patterns\n| where ProcessCommandLine has_any (\n    \"-enc\",              // Encoded command\n    \"-EncodedCommand\",\n    \"IEX\",               // Invoke-Expression (code execution)\n    \"Invoke-Expression\",\n    \"DownloadString\",    // Web downloads\n    \"DownloadFile\",\n    \"WebClient\",\n    \"Net.WebClient\",\n    \"Invoke-WebRequest\",\n    \"iwr\",\n    \"curl\",\n    \"wget\",\n    \"-w hidden\",         // Hidden window\n    \"-WindowStyle Hidden\",\n    \"bypass\",            // Execution policy bypass\n    \"-ExecutionPolicy Bypass\",\n    \"FromBase64String\",  // Base64 decoding (often used for obfuscation)\n    \"Convert::FromBase64String\"\n)\n// Exclude known safe parent processes (adjust based on your environment)\n| where InitiatingProcessFileName !in~ (\n    \"ccmexec.exe\",       // SCCM/ConfigMgr\n    \"wsmprovhost.exe\"    // WinRM remoting (if expected)\n)\n| summarize\n    ExecutionCount = count(),\n    FirstSeen = min(TimeGenerated),\n    LastSeen = max(TimeGenerated),\n    UniqueCommands = make_set(ProcessCommandLine, 5),\n    DevicesAffected = dcount(DeviceName)\n    by AccountName, InitiatingProcessFileName, FileName\n| where ExecutionCount >= 1\n| extend RiskScore = case(\n    ExecutionCount > 10, \"High\",\n    ExecutionCount > 5, \"Medium\",\n    \"Low\"\n)\n| project\n    FirstSeen,\n    LastSeen,\n    AccountName,\n    ExecutionCount,\n    DevicesAffected,\n    RiskScore,\n    ParentProcess = InitiatingProcessFileName,\n    PowerShellBinary = FileName,\n    SampleCommands = UniqueCommands\n| order by ExecutionCount desc"
+  },
+  {
+    "id": "security-tor-activity-hunt",
+    "path": "Security/Tor_Activity_Hunt.kql",
+    "title": "Tor Activity Hunt",
+    "description": "Hunts for Tor browser installation, execution, and active connections to Tor network ports across endpoints.",
+    "category": "Security",
+    "tables": [],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/Tor_Activity_Hunt.kql",
+    "source": "// Title: Tor Activity Hunt\n// Description: Hunts for Tor browser installation, execution, and active connections to Tor network ports across endpoints.\n// Category: Security\n\nlet TorConnections = DeviceNetworkEvents\n| where RemotePort in (9001, 9030, 9040, 9050, 9051, 9150)\n    or InitiatingProcessFolderPath has_any (\"Tor Browser\", \"TorBrowser\")\n    or InitiatingProcessFileName == \"tor.exe\";\nlet TorFiles = DeviceFileEvents\n| where FolderPath has_any (\"Tor Browser\", \"TorBrowser\")\n    or FileName has_any (\"tor.exe\", \"torrc\", \"torbrowser-install\", \"tor-browser\")\n    or FileName has \"tor-win64\";\nlet TorProcesses = DeviceProcessEvents\n| where FolderPath has_any (\"Tor Browser\", \"TorBrowser\")\n    or FileName == \"tor.exe\"\n| where ProcessCommandLine !has \"-contentproc\";\nlet TorSoftware = DeviceTvmSoftwareInventory\n| where SoftwareName has \"tor\"\n    or SoftwareName has \"torbrowser\";\nunion\n    (TorConnections | extend Evidence = \"Network Connection\", Detail = strcat(RemoteIP, \":\", RemotePort)),\n    (TorFiles | extend Evidence = \"File Artifact\", Detail = strcat(FolderPath, @\"\\\", FileName)),\n    (TorProcesses | extend Evidence = \"Process Execution\", Detail = FolderPath),\n    (TorSoftware | extend Evidence = \"Installed Software\", Detail = strcat(SoftwareName, \" \", SoftwareVersion))\n| summarize\n    EvidenceTypes = make_set(Evidence),\n    Details = make_set(Detail),\n    FirstSeen = min(Timestamp),\n    LastSeen = max(Timestamp),\n    EventCount = count()\n    by DeviceName\n| sort by EventCount desc"
+  },
+  {
+    "id": "security-unauthorized-browser-detection",
+    "path": "Security/Unauthorized_Browser_Detection.kql",
+    "title": "Unauthorized Browser Detection",
+    "description": "Detects installation or execution of Brave, Wave Browser, Shift Browser, and Tor Browser. Includes network connection checks for Tor activity.",
+    "category": "Security",
+    "tables": [
+      "DeviceProcessEvents"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Security/Unauthorized_Browser_Detection.kql",
+    "source": "// Title: Unauthorized Browser Detection\n// Description: Detects installation or execution of Brave, Wave Browser, Shift Browser, and Tor Browser. Includes network connection checks for Tor activity.\n// Category: Security\n\n// Unauthorized browser process execution\nDeviceProcessEvents\n| where FileName has_any (\"brave.exe\", \"wavebrowser.exe\", \"shift.exe\", \"tor.exe\")\n    or FolderPath has_any (\"BraveSoftware\", \"WaveBrowser\", \"Shift Technologies\", \"Tor Browser\", \"TorBrowser\")\n| where ProcessCommandLine !has \"-contentproc\"\n| project Timestamp, DeviceName, AccountName, FileName, FolderPath, ProcessCommandLine\n| sort by Timestamp desc"
+  },
+  {
+    "id": "identity-account-lockout-monitoring",
+    "path": "Identity/Account_Lockout_Monitoring.kql",
+    "title": "Account Lockout Monitoring",
+    "description": "Tracks user account lockouts over the last 24 hours to identify potential brute-force attacks, credential stuffing, or users with authentication issues requiring support.",
+    "category": "Identity",
+    "tables": [
+      "SigninLogs"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Identity/Account_Lockout_Monitoring.kql",
+    "source": "// Title: Account Lockout Monitoring\n// Description: Tracks user account lockouts over the last 24 hours to identify potential brute-force attacks, credential stuffing, or users with authentication issues requiring support.\n// Category: Identity\n\nSigninLogs\n| where TimeGenerated > ago(24h)\n// ResultType 50053 = Account locked (user attempted sign-in with expired password)\n// ResultType 50057 = User account is disabled\n// Other failure codes that may indicate lockouts\n| where ResultType in (50053, 50057) or ResultDescription has \"locked\"\n| extend\n    Location = tostring(LocationDetails.city),\n    State = tostring(LocationDetails.state),\n    Country = tostring(LocationDetails.countryOrRegion),\n    IPAddress = tostring(IPAddress)\n| summarize\n    LockoutCount = count(),\n    FirstLockout = min(TimeGenerated),\n    LastLockout = max(TimeGenerated),\n    FailureCodes = make_set(ResultType),\n    SourceIPs = make_set(IPAddress),\n    Applications = make_set(AppDisplayName),\n    Locations = make_set(strcat(Location, \", \", State, \", \", Country))\n    by UserPrincipalName, UserDisplayName\n| extend TimeSpan = datetime_diff('hour', LastLockout, FirstLockout)\n| project\n    UserPrincipalName,\n    UserDisplayName,\n    LockoutCount,\n    FirstLockout,\n    LastLockout,\n    TimeSpanHours = TimeSpan,\n    FailureCodes,\n    SourceIPs,\n    Applications,\n    Locations\n| order by LockoutCount desc"
+  },
+  {
+    "id": "identity-failed-signins-by-user",
+    "path": "Identity/Failed_Signins_By_User.kql",
+    "title": "Failed Sign-ins by User",
+    "description": "Identifies users with multiple failed sign-in attempts in the last 24 hours. Helps detect potential brute-force attempts or users with authentication issues.",
+    "category": "Identity",
+    "tables": [
+      "SigninLogs"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Identity/Failed_Signins_By_User.kql",
+    "source": "// Title: Failed Sign-ins by User\n// Description: Identifies users with multiple failed sign-in attempts in the last 24 hours. Helps detect potential brute-force attempts or users with authentication issues.\n// Category: Identity\n\nSigninLogs\n| where TimeGenerated > ago(24h)\n| where ResultType != 0  // Non-zero means failure\n| summarize\n    FailedAttempts = count(),\n    FailureCodes = make_set(ResultType),\n    Locations = make_set(Location),\n    Applications = make_set(AppDisplayName)\n    by UserPrincipalName\n| where FailedAttempts > 5\n| order by FailedAttempts desc"
+  },
+  {
+    "id": "audit-admin-role-assignment-changes",
+    "path": "Audit/Admin_Role_Assignment_Changes.kql",
+    "title": "Admin Role Assignment Changes",
+    "description": "Tracks when directory roles (like Global Admin, Security Admin) are assigned or removed from users. Useful for monitoring privileged access changes.",
+    "category": "Audit",
+    "tables": [
+      "AuditLogs"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Audit/Admin_Role_Assignment_Changes.kql",
+    "source": "// Title: Admin Role Assignment Changes\n// Description: Tracks when directory roles (like Global Admin, Security Admin) are assigned or removed from users. Useful for monitoring privileged access changes.\n// Category: Audit\n\nAuditLogs\n| where OperationName has_any (\"Add member to role\", \"Remove member from role\")\n| where TargetResources has \"Role\"\n| extend RoleName = tostring(TargetResources[0].displayName)\n| extend UserModified = tostring(TargetResources[0].userPrincipalName)\n| extend ModifiedBy = tostring(InitiatedBy.user.userPrincipalName)\n| project\n    TimeGenerated,\n    OperationName,\n    RoleName,\n    UserModified,\n    ModifiedBy,\n    Result\n| order by TimeGenerated desc"
+  },
+  {
+    "id": "audit-conditional-access-policy-changes",
+    "path": "Audit/Conditional_Access_Policy_Changes.kql",
+    "title": "Conditional Access Policy Changes",
+    "description": "Monitors changes to Conditional Access policies including creation, modification, and deletion. Critical for tracking security policy drift.",
+    "category": "Audit",
+    "tables": [
+      "AuditLogs"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Audit/Conditional_Access_Policy_Changes.kql",
+    "source": "// Title: Conditional Access Policy Changes\n// Description: Monitors changes to Conditional Access policies including creation, modification, and deletion. Critical for tracking security policy drift.\n// Category: Audit\n\nAuditLogs\n| where Category == \"Policy\"\n| where OperationName has_any (\"Add conditional access policy\", \"Update conditional access policy\", \"Delete conditional access policy\")\n| extend PolicyName = tostring(TargetResources[0].displayName)\n| extend ModifiedBy = tostring(InitiatedBy.user.userPrincipalName)\n| project\n    TimeGenerated,\n    OperationName,\n    PolicyName,\n    ModifiedBy,\n    Result,\n    CorrelationId\n| order by TimeGenerated desc"
+  },
+  {
+    "id": "audit-oauth-application-consent-grants",
+    "path": "Audit/OAuth_Application_Consent_Grants.kql",
+    "title": "OAuth Application Consent Grants",
+    "description": "Tracks when users or admins grant permissions to OAuth applications. Useful for detecting illicit consent grant attacks where attackers trick users into granting malicious apps access to their data.",
+    "category": "Audit",
+    "tables": [
+      "AuditLogs"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Audit/OAuth_Application_Consent_Grants.kql",
+    "source": "// Title: OAuth Application Consent Grants\n// Description: Tracks when users or admins grant permissions to OAuth applications. Useful for detecting illicit consent grant attacks where attackers trick users into granting malicious apps access to their data.\n// Category: Audit\n\nlet TimeWindow = 7d;\n// High-risk permissions that warrant extra scrutiny\nlet HighRiskPermissions = dynamic([\n    \"Mail.Read\",\n    \"Mail.ReadWrite\",\n    \"Mail.Send\",\n    \"Files.ReadWrite.All\",\n    \"Directory.ReadWrite.All\",\n    \"User.ReadWrite.All\",\n    \"offline_access\"\n]);\nAuditLogs\n| where TimeGenerated > ago(TimeWindow)\n| where OperationName has_any (\n    \"Consent to application\",\n    \"Add delegated permission grant\",\n    \"Add app role assignment grant to user\",\n    \"Add OAuth2PermissionGrant\"\n)\n// Extract application details\n| extend AppName = tostring(TargetResources[0].displayName)\n| extend AppId = tostring(TargetResources[0].id)\n// Extract who granted consent\n| extend ConsentGrantedBy = coalesce(\n    tostring(InitiatedBy.user.userPrincipalName),\n    tostring(InitiatedBy.app.displayName),\n    \"Unknown\"\n)\n| extend ConsentGrantedById = coalesce(\n    tostring(InitiatedBy.user.id),\n    tostring(InitiatedBy.app.appId)\n)\n// Extract permissions granted\n| extend PermissionsGranted = tostring(TargetResources[0].modifiedProperties)\n| extend ConsentType = case(\n    OperationName has \"admin\", \"Admin Consent\",\n    OperationName has \"delegated\", \"Delegated\",\n    \"User Consent\"\n)\n// Check for high-risk permissions\n| extend ContainsHighRiskPermission = PermissionsGranted has_any (HighRiskPermissions)\n| extend RiskLevel = case(\n    ContainsHighRiskPermission and ConsentType == \"Admin Consent\", \"Critical\",\n    ContainsHighRiskPermission, \"High\",\n    ConsentType == \"Admin Consent\", \"Medium\",\n    \"Low\"\n)\n| project\n    TimeGenerated,\n    OperationName,\n    AppName,\n    AppId,\n    ConsentGrantedBy,\n    ConsentType,\n    RiskLevel,\n    ContainsHighRiskPermission,\n    PermissionsGranted,\n    Result,\n    CorrelationId\n| order by TimeGenerated desc"
+  },
+  {
+    "id": "performance-signin-latency-by-application",
+    "path": "Performance/Signin_Latency_By_Application.kql",
+    "title": "Sign-in Latency by Application",
+    "description": "Measures average sign-in processing time by application over the last 7 days. Useful for identifying apps with slow authentication performance.",
+    "category": "Performance",
+    "tables": [
+      "SigninLogs"
+    ],
+    "techniques": [],
+    "url": "https://github.com/kyhomelab/kql-queries/blob/HEAD/Performance/Signin_Latency_By_Application.kql",
+    "source": "// Title: Sign-in Latency by Application\n// Description: Measures average sign-in processing time by application over the last 7 days. Useful for identifying apps with slow authentication performance.\n// Category: Performance\n\nSigninLogs\n| where TimeGenerated > ago(7d)\n| where ResultType == 0  // Successful sign-ins only\n| where isnotempty(ProcessingTimeInMilliseconds)\n| summarize\n    AvgLatencyMs = avg(ProcessingTimeInMilliseconds),\n    MaxLatencyMs = max(ProcessingTimeInMilliseconds),\n    SigninCount = count()\n    by AppDisplayName\n| where SigninCount > 10  // Filter out rarely used apps\n| order by AvgLatencyMs desc"
+  }
+]

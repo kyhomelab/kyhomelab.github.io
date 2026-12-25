@@ -1,0 +1,153 @@
+---
+import { Code } from 'astro:components';
+import Base from '../layouts/Base.astro';
+import { site } from '../lib/site';
+import detections from '../data/detections.json';
+
+const categories = [...new Set(detections.map((d) => d.category))]; // already in display order
+const techniques = [...new Set(detections.flatMap((d) => d.techniques))].sort();
+const attack = (id: string) => `https://attack.mitre.org/techniques/${id.replace('.', '/')}/`;
+---
+
+<Base
+  title="Detections"
+  description={`${detections.length} KQL detections and hunting queries for Microsoft Sentinel and Defender XDR.`}
+>
+  <div class="page-head">
+    <h1>Detections</h1>
+    <p class="lede">
+      {detections.length} KQL detections and hunting queries for Microsoft Sentinel and Defender XDR. Open a row to read
+      the query. The list is generated from <a href={site.kqlRepo}>kyhomelab/kql-queries</a> on every build, so it always
+      matches the repository.
+    </p>
+  </div>
+
+  <div class="controls" id="det-controls">
+    <div class="seg" role="group" aria-label="Filter by category">
+      <button type="button" data-cat="All" aria-pressed="true">All {detections.length}</button>
+      {
+        categories.map((c) => (
+          <button type="button" data-cat={c} aria-pressed="false">
+            {c} {detections.filter((d) => d.category === c).length}
+          </button>
+        ))
+      }
+    </div>
+    <label class="field">
+      Search
+      <input type="search" id="det-term" autocomplete="off" spellcheck="false" placeholder="mfa, T1218, DeviceEvents" />
+    </label>
+  </div>
+  <p class="note" id="det-count" aria-live="polite">Showing all {detections.length}.</p>
+
+  <div class="block" style="margin-top:1.5rem" id="det-list">
+    {
+      detections.map((d) => (
+        <details
+          class="det"
+          id={d.id}
+          data-cat={d.category}
+          data-text={[d.title, d.description, d.category, ...d.tables, ...d.techniques].join(' ').toLowerCase()}
+        >
+          <summary>
+            <span class="row-meta">
+              <span class="cat" data-cat={d.category}>
+                {d.category}
+              </span>
+            </span>
+            <span>
+              <span class="row-title">{d.title}</span>
+              <span class="row-desc" style="display:block">
+                {d.description}
+              </span>
+              {(d.tables.length > 0 || d.techniques.length > 0) && (
+                <span class="row-extra">
+                  {d.tables.length > 0 && <span>Tables: {d.tables.join(', ')}</span>}
+                  {d.techniques.length > 0 && <span>ATT&CK: {d.techniques.join(', ')}</span>}
+                </span>
+              )}
+            </span>
+          </summary>
+          <div class="det-body">
+            <Code code={d.source} lang="kusto" themes={{ light: 'github-light', dark: 'github-dark' }} />
+            <div class="det-actions">
+              <button type="button" data-copy>
+                Copy query
+              </button>
+              <a href={d.url}>View on GitHub</a>
+              {d.techniques.map((t) => (
+                <a href={attack(t)}>{t} on MITRE ATT&CK</a>
+              ))}
+            </div>
+          </div>
+        </details>
+      ))
+    }
+  </div>
+
+  {
+    techniques.length > 0 && (
+      <section class="block">
+        <h2>ATT&CK techniques named in these queries</h2>
+        <p class="note" style="margin-top:0">
+          {techniques.map((t, i) => (
+            <>
+              <a href={attack(t)}>{t}</a>
+              {i < techniques.length - 1 ? ', ' : ''}
+            </>
+          ))}
+          . Only techniques written into a query's own comments are listed. A full coverage map comes next.
+        </p>
+      </section>
+    )
+  }
+</Base>
+
+<script>
+  const items = [...document.querySelectorAll<HTMLDetailsElement>('#det-list .det')];
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>('#det-controls .seg button')];
+  const termEl = document.getElementById('det-term') as HTMLInputElement;
+  const countEl = document.getElementById('det-count')!;
+  let cat = 'All';
+
+  function apply() {
+    const term = termEl.value.trim().toLowerCase();
+    let shown = 0;
+    for (const el of items) {
+      const ok = (cat === 'All' || el.dataset.cat === cat) && (!term || el.dataset.text!.includes(term));
+      el.hidden = !ok;
+      if (ok) shown++;
+    }
+    countEl.textContent =
+      shown === items.length
+        ? `Showing all ${shown}.`
+        : shown
+          ? `Showing ${shown} of ${items.length}.`
+          : 'Nothing matches. Clear the search or choose All.';
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cat === cat)));
+  }
+
+  buttons.forEach((b) =>
+    b.addEventListener('click', () => {
+      cat = b.dataset.cat!;
+      apply();
+    }),
+  );
+  termEl.addEventListener('input', apply);
+
+  document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const code = btn.closest('.det-body')!.querySelector('pre')!.textContent ?? '';
+      await navigator.clipboard.writeText(code);
+      btn.textContent = 'Copied';
+      setTimeout(() => (btn.textContent = 'Copy query'), 1500);
+    }),
+  );
+
+  // Deep links from the home page open the matching query.
+  const target = location.hash && document.getElementById(location.hash.slice(1));
+  if (target instanceof HTMLDetailsElement) {
+    target.open = true;
+    target.scrollIntoView();
+  }
+</script>

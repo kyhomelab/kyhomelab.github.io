@@ -1,0 +1,42 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getPosts, isoDay } from '../../lib/site';
+
+const posts = await getPosts();
+const years = [...new Set(posts.map((p) => p.date.getUTCFullYear()))];
+---
+
+<Base title="Writing" description="Write-ups on detection engineering, threat intelligence and the home lab.">
+  <div class="page-head">
+    <h1>Writing</h1>
+    <p class="lede">
+      Write-ups on detection engineering, threat intelligence and the home lab. {posts.length} posts, newest first.
+    </p>
+  </div>
+
+  {
+    years.map((year) => (
+      <section class="block" style="margin-top:2.5rem">
+        <h2>{year}</h2>
+        <ul class="rows">
+          {posts
+            .filter((p) => p.date.getUTCFullYear() === year)
+            .map((p) => (
+              <li class="row">
+                <time class="row-meta" datetime={isoDay(p.date)}>
+                  {isoDay(p.date)}
+                </time>
+                <div>
+                  <div class="row-title">
+                    <a href={`/blog/${p.slug}/`}>{p.title}</a>
+                  </div>
+                  <p class="row-desc">{p.description}</p>
+                  {p.tags.length > 0 && <div class="row-extra">{p.tags.slice(0, 6).join(', ')}</div>}
+                </div>
+              </li>
+            ))}
+        </ul>
+      </section>
+    ))
+  }
+</Base>

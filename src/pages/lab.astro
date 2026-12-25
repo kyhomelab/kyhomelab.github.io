@@ -1,0 +1,83 @@
+---
+import Base from '../layouts/Base.astro';
+import { site, getPosts, isoDay } from '../lib/site';
+import repos from '../data/repos.json';
+
+const LAB = ['homelab', 'networking', 'observability', 'opnsense', 'unifi'];
+const posts = (await getPosts()).filter((p) =>
+  [...p.tags, ...p.categories].some((t) => LAB.includes(t.toLowerCase())),
+);
+---
+
+<Base title="Lab" description="The home lab behind the detections: honeypot, SOC stack, malware sandbox and live metrics.">
+  <div class="page-head">
+    <h1>Lab</h1>
+    <p class="lede">
+      The environment the detections are built and tested in: a segmented home lab with a SOC stack, a malware sandbox
+      and an Azure honeypot that takes real attacks.
+    </p>
+  </div>
+
+  <ul class="rows">
+    <li class="row">
+      <div class="row-meta">Live</div>
+      <div>
+        <div class="row-title"><a href="/honeypot-attacks/">Honeypot attack replay</a></div>
+        <p class="row-desc">
+          An interactive map that replays what my Azure honeypot recorded: 527 unique attackers, 2.7 million attempts
+          and 69 countries over 37 days. Scrub the timeline, watch the sources appear, switch to the heatmap.
+        </p>
+      </div>
+    </li>
+    <li class="row">
+      <div class="row-meta">Live</div>
+      <div>
+        <div class="row-title"><a href={site.dashboard}>Lab metrics dashboard</a></div>
+        <p class="row-desc">
+          Public Grafana dashboard fed by Prometheus, showing real metrics from Proxmox and the host nodes.
+        </p>
+      </div>
+    </li>
+  </ul>
+
+  <section class="block">
+    <h2>Lab write-ups</h2>
+    <ul class="rows">
+      {
+        posts.map((p) => (
+          <li class="row">
+            <time class="row-meta" datetime={isoDay(p.date)}>
+              {isoDay(p.date)}
+            </time>
+            <div>
+              <div class="row-title">
+                <a href={`/blog/${p.slug}/`}>{p.title}</a>
+              </div>
+              <p class="row-desc">{p.description}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section class="block">
+    <h2>Repositories</h2>
+    <ul class="rows">
+      {
+        repos.map((r) => (
+          <li class="row">
+            <div class="row-meta">{r.pushed ? `Updated ${r.pushed.slice(0, 10)}` : (r.language ?? 'Repository')}</div>
+            <div>
+              <div class="row-title">
+                <a href={r.url}>{r.name}</a>
+              </div>
+              {r.description && <p class="row-desc">{r.description}</p>}
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="note">This list refreshes from GitHub on every build, including a scheduled daily one.</p>
+  </section>
+</Base>
